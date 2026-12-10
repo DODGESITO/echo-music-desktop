@@ -1,0 +1,140 @@
+//! `playlists.json`: the user's playlists (Kotlin `PlaylistStore`).
+
+use crate::files::{read_json, write_json};
+use crate::library::SavedSong;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserPlaylist {
+    pub id: String,
+    pub title: String,
+    #[serde(default = "default_author")]
+    pub author: String,
+    #[serde(default)]
+    pub thumbnail_url: Option<String>,
+    /// YOUTUBE_MUSIC, SPOTIFY, LOCAL or PODCAST.
+    #[serde(default = "default_source")]
+    pub source_type: String,
+    #[serde(default)]
+    pub saved_songs: Vec<SavedSong>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+fn default_author() -> String {
+    "Echo Music".into()
+}
+
+fn default_source() -> String {
+    "LOCAL".into()
+}
+
+impl UserPlaylist {
+    /// Cover to show: the playlist's own, or the first song's.
+    pub fn cover(&self) -> Option<&str> {
+        self.thumbnail_url
+            .as_deref()
+            .filter(|u| !u.is_empty())
+            .or_else(|| {
+                self.saved_songs
+                    .iter()
+                    .map(|s| s.thumbnail.as_str())
+                    .find(|t| !t.is_empty())
+            })
+    }
+}
+
+pub struct Playlists {
+    path: PathBuf,
+    list: Vec<UserPlaylist>,
+}
+
+impl Playlists {
+    pub fn load(dir: &Path) -> io::Result<Self> {
+        let path = dir.join("playlists.json");
+        let list = read_json(&path)?.unwrap_or_default();
+        Ok(Playlists { path, list })
+    }
+
+    pub fn list(&self) -> &[UserPlaylist] {
+        &self.list
+    }
+
+    pub fn get(&self, id: &str) -> Option<&UserPlaylist> {
+        self.list.iter().find(|p| p.id == id)
+    }
+
+    /// Adds a song at the end of a playlist, unless it is already there. Returns true if added.
+    pub fn add_song(&mut self, playlist_id: &str, song: SavedSong) -> io::Result<bool> {
+        let Some(playlist) = self.list.iter_mut().find(|p| p.id == playlist_id) else {
+            return Ok(false);
+        };
+        if playlist.saved_songs.iter().any(|s| s.id == song.id) {
+            return Ok(false);
+        }
+        playlist.saved_songs.push(song);
+        write_json(&self.path, &self.list)?;
+        Ok(true)
+    }
+
+    /// Creates an empty local playlist at the top of the list and returns its id.
+    pub fn create(&mut self, title: &str) -> io::Result<String> {
+        let id = format!("local_{}", crate::now_millis());
+        self.list.insert(
+            0,
+            UserPlaylist {
+                id: id.clone(),
+                title: title.to_string(),
+                author: default_author(),
+                thumbnail_url: None,
+                source_type: default_source(),
+                saved_songs: Vec::new(),
+                extra: Map::new(),
+            },
+        );
+        write_json(&self.path, &self.list)?;
+        Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::temp_dir;
+
+    #[test]
+    fn reads_kotlin_playlists_and_adds_songs() {
+        let dir = temp_dir("playlists");
+        std::fs::write(
+            dir.join("playlists.json"),
+            r#"[ { "id": "local_1", "title": "Mi lista", "author": "Echo Music", "thumbnailUrl": null,
+                   "sourceType": "LOCAL", "savedSongs": [ { "id": "a", "title": "A", "artist": "X", "thumbnail": "t", "timestamp": 1 } ],
+                   "pinned": true },
+                 { "id": "yt", "title": "De YouTube", "sourceType": "YOUTUBE_MUSIC" } ]"#,
+        )
+        .unwrap();
+        let mut p = Playlists::load(&dir).unwrap();
+        assert_eq!(p.list().len(), 2);
+        assert_eq!(p.get("yt").unwrap().author, "Echo Music");
+        assert_eq!(p.get("local_1").unwrap().cover(), Some("t"));
+        assert!(
+            p.add_song("local_1", SavedSong::new("b", "B", &[], None, None))
+                .unwrap()
+        );
+        assert!(
+            !p.add_song("local_1", SavedSong::new("b", "B", &[], None, None))
+                .unwrap()
+        );
+        let written: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("playlists.json")).unwrap())
+                .unwrap();
+        assert_eq!(written[0]["pinned"], true);
+        assert_eq!(written[0]["savedSongs"][1]["id"], "b");
+        let id = p.create("Nueva").unwrap();
+        assert_eq!(Playlists::load(&dir).unwrap().list()[0].id, id);
+    }
+}

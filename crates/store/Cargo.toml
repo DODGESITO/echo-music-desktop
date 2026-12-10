@@ -1,0 +1,11 @@
+[package]
+name = "store"
+description = "Reads and writes Echo Music's data files in ~/.echomusic, compatible with the Kotlin app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
