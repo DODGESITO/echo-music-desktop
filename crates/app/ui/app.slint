@@ -1,0 +1,418 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { SongRow, Icon, IconButton, Artwork, SeekBar, SearchField, NavItem, SongItem } from "widgets.slint";
+
+export { Theme, SongRow }
+
+// Pages in the sidebar, in order. SEARCH has no sidebar entry.
+export enum Page { home, explore, library, settings, search }
+
+component Sidebar inherits Rectangle {
+    in-out property <Page> page;
+    width: 232px;
+    background: Theme.surface;
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.border;
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        alignment: start;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-bottom: 22px;
+            spacing: 12px;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                background: Theme.accent;
+                Icon {
+                    d: Icons.equalizer;
+                    size: 18px;
+                    tint: #FFFFFF;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            Text {
+                text: "Echo Music";
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.accent;
+                }
+            }
+        }
+        Text {
+            text: "MENÚ";
+            color: Theme.text-muted;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+        }
+        Rectangle { height: 6px; }
+        NavItem {
+            icon: Icons.home;
+            label: "Inicio";
+            selected: root.page == Page.home;
+            clicked => { root.page = Page.home; }
+        }
+        NavItem {
+            icon: Icons.explore;
+            label: "Explorar";
+            selected: root.page == Page.explore;
+            clicked => { root.page = Page.explore; }
+        }
+        NavItem {
+            icon: Icons.library;
+            label: "Biblioteca";
+            selected: root.page == Page.library;
+            clicked => { root.page = Page.library; }
+        }
+        NavItem {
+            icon: Icons.settings;
+            label: "Ajustes";
+            selected: root.page == Page.settings;
+            clicked => { root.page = Page.settings; }
+        }
+    }
+}
+
+// Shown for sections that are not ported yet.
+component ComingSoon inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 26px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.message;
+            color: Theme.text-secondary;
+            font-size: 14px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component PlayerBar inherits Rectangle {
+    in property <SongRow> song;
+    in property <bool> has-song;
+    in property <bool> playing;
+    in property <bool> loading;
+    in property <float> progress;
+    in property <string> position-text;
+    in property <string> duration-text;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+    in-out property <float> volume;
+    callback toggle-play;
+    callback previous;
+    callback next;
+    callback seek(float);
+    callback volume-changed(float);
+    height: 88px;
+    background: Theme.surface;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 20px;
+        spacing: 16px;
+        // Now playing
+        HorizontalLayout {
+            width: 30%;
+            spacing: 12px;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            Artwork {
+                width: 56px;
+                height: 56px;
+                source: root.song.art;
+                loaded: root.song.has-art;
+                border-radius: 8px;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                Text {
+                    text: root.has-song ? root.song.title : "Nada sonando";
+                    color: root.has-song ? Theme.text : Theme.text-muted;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.song.subtitle;
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+        }
+        // Controls and progress
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 18px;
+                IconButton {
+                    icon: Icons.previous;
+                    enabled: root.can-previous;
+                    clicked => { root.previous(); }
+                }
+                play := Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: !root.has-song ? Theme.text-muted : play-touch.has-hover ? #E8E8E8 : #FFFFFF;
+                    Icon {
+                        d: root.loading ? Icons.more : root.playing ? Icons.pause : Icons.play;
+                        size: 24px;
+                        tint: #000000;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    play-touch := TouchArea {
+                        enabled: root.has-song;
+                        mouse-cursor: pointer;
+                        clicked => { root.toggle-play(); }
+                    }
+                }
+                IconButton {
+                    icon: Icons.next;
+                    enabled: root.can-next;
+                    clicked => { root.next(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    width: 44px;
+                    text: seekbar.dragging ? root.format-time(seekbar.drag-value) : root.position-text;
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                seekbar := SeekBar {
+                    horizontal-stretch: 1;
+                    value: root.progress;
+                    enabled: root.has-song && !root.loading;
+                    changed(v) => { root.seek(v); }
+                }
+                Text {
+                    width: 44px;
+                    text: root.duration-text;
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        // Volume
+        HorizontalLayout {
+            width: 30%;
+            alignment: end;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    d: root.volume > 0 ? Icons.volume : Icons.volume-off;
+                    size: 20px;
+                    tint: Theme.text-secondary;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                SeekBar {
+                    width: 120px;
+                    value: root.volume;
+                    moved(v) => {
+                        root.volume = v;
+                        root.volume-changed(v);
+                    }
+                    changed(v) => {
+                        root.volume = v;
+                        root.volume-changed(v);
+                    }
+                }
+            }
+        }
+    }
+    // Duration of the song as text for a 0..1 position (filled in by Rust).
+    pure callback format-time(float) -> string;
+}
+
+export component AppWindow inherits Window {
+    title: "Echo Music";
+    icon: @image-url("../../../assets/icon.png");
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.background;
+    default-font-size: 14px;
+
+    in-out property <Page> page: Page.home;
+    in-out property <string> query;
+    in property <string> results-title;
+    in property <[SongRow]> results;
+    in property <bool> searching;
+    in property <string> search-message;
+
+    in property <[SongRow]> queue;
+    in property <int> now-index: -1;
+    in property <bool> playing;
+    in property <bool> loading;
+    in property <float> progress;
+    in property <string> position-text: "0:00";
+    in property <string> duration-text: "0:00";
+    in-out property <float> volume: 0.8;
+    in property <string> toast;
+
+    callback search(string);
+    callback play-result(int);
+    callback toggle-play;
+    callback previous;
+    callback next;
+    callback seek(float);
+    callback volume-changed(float);
+    pure callback format-time(float) -> string;
+
+    VerticalLayout {
+        HorizontalLayout {
+            Sidebar {
+                page <=> root.page;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                // Top bar
+                HorizontalLayout {
+                    padding: 20px;
+                    padding-bottom: 8px;
+                    SearchField {
+                        horizontal-stretch: 1;
+                        max-width: 560px;
+                        text <=> root.query;
+                        placeholder: "Busca canciones, artistas o álbumes";
+                        accepted(text) => {
+                            root.page = Page.search;
+                            root.search(text);
+                        }
+                    }
+                    // Lets the window grow past the search field's maximum width.
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+                // Content
+                Rectangle {
+                    vertical-stretch: 1;
+                    if root.page == Page.search: VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 8px;
+                        Text {
+                            text: root.results-title;
+                            color: Theme.text;
+                            font-size: 22px;
+                            font-weight: 700;
+                        }
+                        if root.searching || root.search-message != "": Text {
+                            text: root.searching ? "Buscando…" : root.search-message;
+                            color: Theme.text-secondary;
+                            font-size: 14px;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for song[i] in root.results: SongItem {
+                                song: song;
+                                number: i + 1;
+                                current: root.now-index >= 0 && root.queue[root.now-index].video-id == song.video-id;
+                                playing: root.playing;
+                                clicked => { root.play-result(i); }
+                            }
+                        }
+                    }
+                    if root.page == Page.home: ComingSoon {
+                        title: "Hola 👋";
+                        message: "Busca una canción arriba para empezar.\nLa página de inicio con recomendaciones llega en la Fase 2.";
+                    }
+                    if root.page == Page.explore: ComingSoon {
+                        title: "Explorar";
+                        message: "Llega en la Fase 2.";
+                    }
+                    if root.page == Page.library: ComingSoon {
+                        title: "Biblioteca";
+                        message: "Favoritos, historial y playlists llegan en la Fase 2.";
+                    }
+                    if root.page == Page.settings: ComingSoon {
+                        title: "Ajustes";
+                        message: "Versión de prueba en Rust (Fase 1).";
+                    }
+                    if root.toast != "": Rectangle {
+                        y: parent.height - self.height - 16px;
+                        x: (parent.width - self.width) / 2;
+                        width: min(parent.width - 40px, toast-text.preferred-width + 32px);
+                        height: 40px;
+                        border-radius: 10px;
+                        background: Theme.surface-elevated;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        toast-text := Text {
+                            text: root.toast;
+                            color: Theme.text;
+                            font-size: 13px;
+                            overflow: elide;
+                            width: parent.width - 32px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+        PlayerBar {
+            song: root.queue[root.now-index];
+            has-song: root.now-index >= 0;
+            playing: root.playing;
+            loading: root.loading;
+            progress: root.progress;
+            position-text: root.position-text;
+            duration-text: root.duration-text;
+            can-previous: root.now-index > 0;
+            can-next: root.now-index >= 0 && root.now-index < root.queue.length - 1;
+            volume <=> root.volume;
+            toggle-play => { root.toggle-play(); }
+            previous => { root.previous(); }
+            next => { root.next(); }
+            seek(v) => { root.seek(v); }
+            volume-changed(v) => { root.volume-changed(v); }
+            format-time(v) => { return root.format-time(v); }
+        }
+    }
+}

@@ -1,0 +1,28 @@
+name: Rust
+
+on:
+  push:
+    branches: [rust]
+  pull_request:
+    branches: [rust]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --release -- -D warnings
+      - run: cargo test --workspace --release
+      - run: cargo build --release -p echo-music
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-music-windows
+          path: target/release/echo-music.exe

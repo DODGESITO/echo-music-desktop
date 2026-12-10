@@ -1,0 +1,279 @@
+// Small building blocks styled like the Kotlin app.
+import { Theme, Icons } from "theme.slint";
+
+export struct SongRow {
+    video-id: string,
+    title: string,
+    subtitle: string,
+    duration: string,
+    art: image,
+    has-art: bool,
+    explicit: bool,
+}
+
+export component Icon inherits Rectangle {
+    in property <string> d;
+    in property <color> tint: Theme.text;
+    in property <length> size: 20px;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        commands: root.d;
+        fill: root.tint;
+        viewbox-width: 24;
+        viewbox-height: 24;
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <length> icon-size: 22px;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.text-secondary;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: self.width / 2;
+    background: touch.has-hover && root.enabled ? #ffffff14 : transparent;
+    Icon {
+        d: root.icon;
+        size: root.icon-size;
+        tint: !root.enabled ? Theme.text-muted : touch.has-hover ? Theme.text : root.tint;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Rounded cover art with a music-note placeholder while it loads.
+export component Artwork inherits Rectangle {
+    in property <image> source;
+    in property <bool> loaded;
+    border-radius: 6px;
+    clip: true;
+    background: Theme.surface-elevated;
+    if !root.loaded: Icon {
+        d: Icons.note;
+        tint: Theme.text-muted;
+        size: root.width * 0.45;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+// Horizontal slider: click or drag; `changed` fires on release, `moved` while dragging.
+export component SeekBar inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <color> fill-color: Theme.accent;
+    out property <bool> dragging: touch.pressed;
+    out property <float> drag-value;
+    callback moved(float);
+    callback changed(float);
+    height: 16px;
+    property <float> shown: root.dragging ? root.drag-value : max(0, min(1, root.value));
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #2E2E2E;
+    }
+    Rectangle {
+        x: 0;
+        y: track.y;
+        width: parent.width * root.shown;
+        height: 4px;
+        border-radius: 2px;
+        background: root.enabled ? (touch.has-hover || root.dragging ? root.fill-color : Theme.text) : Theme.text-muted;
+    }
+    Rectangle {
+        visible: root.enabled && (touch.has-hover || root.dragging);
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.text;
+        x: parent.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.drag-value = max(0, min(1, self.mouse-x / root.width));
+                root.moved(root.drag-value);
+            }
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.changed(root.drag-value);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.drag-value = max(0, min(1, self.mouse-x / root.width));
+                root.moved(root.drag-value);
+            }
+        }
+    }
+}
+
+export component SearchField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback accepted(string);
+    height: 44px;
+    border-radius: 12px;
+    background: Theme.surface-elevated;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.with-alpha(0.7) : Theme.border;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: Icons.search; size: 18px; tint: Theme.text-muted; }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Text {
+                visible: input.text == "";
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                color: Theme.text-muted;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                color: Theme.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Theme.accent.with-alpha(0.4);
+                accepted => { root.accepted(self.text); }
+            }
+        }
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+    height: 40px;
+    border-radius: 12px;
+    background: root.selected ? Theme.accent.with-alpha(0.12) : touch.has-hover ? Theme.surface-elevated : transparent;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent.with-alpha(0.5) : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 20px; tint: root.selected ? Theme.accent : Theme.text-secondary; }
+        }
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-size: 14px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component SongItem inherits Rectangle {
+    in property <SongRow> song;
+    in property <int> number;
+    in property <bool> current;
+    in property <bool> playing;
+    callback clicked;
+    height: 60px;
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.surface-elevated : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 14px;
+        Text {
+            width: 24px;
+            text: root.current && root.playing ? "▶" : root.number;
+            color: root.current ? Theme.accent : Theme.text-muted;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Artwork {
+            width: 44px;
+            height: 44px;
+            source: root.song.art;
+            loaded: root.song.has-art;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.song.title;
+                color: root.current ? Theme.accent : Theme.text;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                if root.song.explicit: Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 3px;
+                    background: Theme.text-muted;
+                    Text {
+                        text: "E";
+                        color: Theme.background;
+                        font-size: 9px;
+                        font-weight: 700;
+                    }
+                }
+                Text {
+                    text: root.song.subtitle;
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        Text {
+            text: root.song.duration;
+            color: Theme.text-muted;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+}

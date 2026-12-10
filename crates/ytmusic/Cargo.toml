@@ -1,0 +1,13 @@
+[package]
+name = "ytmusic"
+description = "Minimal YouTube Music InnerTube client used by Echo Music"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ureq.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+log.workspace = true

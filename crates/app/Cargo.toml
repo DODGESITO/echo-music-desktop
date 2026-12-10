@@ -1,0 +1,25 @@
+[package]
+name = "echo-music"
+description = "Echo Music for Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "echo-music"
+path = "src/main.rs"
+
+[dependencies]
+ytmusic.workspace = true
+audio.workspace = true
+ureq.workspace = true
+log.workspace = true
+# Software renderer only: it uses about a third of the memory of the OpenGL one,
+# and this UI is simple enough for the CPU to draw.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-software", "system-tray"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+sys-locale = "0.3"
+
+[build-dependencies]
+slint-build = "1.19"
