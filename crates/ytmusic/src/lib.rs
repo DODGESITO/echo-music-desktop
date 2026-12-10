@@ -1,14 +1,17 @@
 //! Minimal YouTube Music (InnerTube) client, ported from the Kotlin app's `com.music.innertube`.
 //!
-//! Only what the first milestone needs: a guest session (visitorData), song search and
-//! resolving a playable audio stream.
+//! Guest session (visitorData), search, browse pages (home, explore, categories, album,
+//! artist, playlist), radio and resolving a playable audio stream.
 
 mod client;
 mod error;
+mod models;
+mod pages;
 mod search;
 mod stream;
 
 pub use client::{Locale, YtMusic, http_agent};
 pub use error::{Error, is_temporary_status};
-pub use search::Song;
+pub use models::{Item, ItemKind, Shelf, Song, resize_thumbnail};
+pub use pages::Page;
 pub use stream::{AudioStream, RETRY_DELAYS, media_headers};

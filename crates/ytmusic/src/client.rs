@@ -180,6 +180,40 @@ impl YtMusic {
         Ok(serde_json::from_str(&text)?)
     }
 
+    /// Raw `browse` answer (home, explore, album, artist, playlist pages).
+    pub fn browse_raw(&self, browse_id: &str, params: Option<&str>) -> Result<Value, Error> {
+        let mut body = json!({ "browseId": browse_id });
+        if let Some(p) = params {
+            body["params"] = Value::from(p);
+        }
+        self.post("browse", &WEB_REMIX, body)
+    }
+
+    /// Raw `browse` continuation answer.
+    pub fn browse_continuation_raw(&self, token: &str) -> Result<Value, Error> {
+        self.post("browse", &WEB_REMIX, json!({ "continuation": token }))
+    }
+
+    /// Raw `next` answer: the "up next" list / radio for a song.
+    pub fn next_raw(
+        &self,
+        video_id: Option<&str>,
+        playlist_id: Option<&str>,
+        params: Option<&str>,
+    ) -> Result<Value, Error> {
+        let mut body = json!({ "enablePersistentPlaylistPanel": true, "isAudioOnly": true, "tunerSettingValue": "AUTOMIX_SETTING_NORMAL" });
+        if let Some(v) = video_id {
+            body["videoId"] = Value::from(v);
+        }
+        if let Some(p) = playlist_id {
+            body["playlistId"] = Value::from(p);
+        }
+        if let Some(p) = params {
+            body["params"] = Value::from(p);
+        }
+        self.post("next", &WEB_REMIX, body)
+    }
+
     fn context(&self, client: &ClientInfo, visitor: Option<&str>) -> Value {
         let mut c = json!({
             "clientName": client.name,
