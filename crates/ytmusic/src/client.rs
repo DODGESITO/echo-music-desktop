@@ -21,6 +21,7 @@ pub(crate) struct ClientInfo {
     pub os_version: Option<&'static str>,
     pub device_make: Option<&'static str>,
     pub device_model: Option<&'static str>,
+    pub android_sdk_version: Option<u32>,
 }
 
 /// The YouTube Music web client, used for browsing and search.
@@ -33,6 +34,7 @@ pub(crate) const WEB_REMIX: ClientInfo = ClientInfo {
     os_version: None,
     device_make: None,
     device_model: None,
+    android_sdk_version: None,
 };
 
 /// Apple Vision Pro client: hands out direct, unciphered audio URLs without login.
@@ -45,6 +47,21 @@ pub(crate) const VISIONOS: ClientInfo = ClientInfo {
     os_version: Some("1.3.21O771"),
     device_make: Some("Apple"),
     device_model: Some("RealityDevice14,1"),
+    android_sdk_version: None,
+};
+
+/// Meta Quest client (the version yt-dlp pins). Also gives direct audio URLs without login and
+/// plays some songs that VISIONOS calls unavailable. Needs the visitor id.
+pub(crate) const ANDROID_VR: ClientInfo = ClientInfo {
+    name: "ANDROID_VR",
+    version: "1.65.10",
+    id: "28",
+    user_agent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+    os_name: Some("Android"),
+    os_version: Some("12L"),
+    device_make: Some("Oculus"),
+    device_model: Some("Quest 3"),
+    android_sdk_version: Some(32),
 };
 
 /// Language and country for YouTube's answers, for example `es-PE` / `PE`.
@@ -232,6 +249,9 @@ impl YtMusic {
             if let Some(v) = value {
                 c[key] = Value::from(v);
             }
+        }
+        if let Some(sdk) = client.android_sdk_version {
+            c["androidSdkVersion"] = Value::from(sdk);
         }
         json!({ "client": c, "user": {} })
     }

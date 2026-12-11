@@ -16,6 +16,8 @@ pub struct Song {
     /// Largest thumbnail YouTube listed.
     pub thumbnail: Option<String>,
     pub explicit: bool,
+    /// Shown greyed out by YouTube (for example, not available in this country).
+    pub unavailable: bool,
 }
 
 impl Song {
@@ -196,6 +198,8 @@ pub(crate) fn parse_list_item(r: &Value) -> Option<Song> {
     let mut song = Song {
         video_id,
         title,
+        unavailable: r["musicItemRendererDisplayPolicy"].as_str()
+            == Some("MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"),
         ..Song::default()
     };
     if second.iter().any(|run| run["text"].as_str() == Some(" • ")) {

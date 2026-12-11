@@ -8,6 +8,7 @@ export struct SongRow {
     duration: string,
     art-url: string,
     explicit: bool,
+    unavailable: bool,
 }
 
 // Card kinds, as numbers shared with Rust.
@@ -294,7 +295,9 @@ export component SongItem inherits Rectangle {
     property <bool> current: root.song.video-id != "" && root.song.video-id == Player.now-id;
     height: 60px;
     border-radius: 10px;
-    background: touch.has-hover ? Theme.surface-elevated : transparent;
+    background: touch.has-hover && !root.song.unavailable ? Theme.surface-elevated : transparent;
+    // Greyed out like in YouTube Music when the song can't be played here.
+    opacity: root.song.unavailable ? 0.4 : 1;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }

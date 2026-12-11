@@ -26,6 +26,9 @@ const SESSION_SAVE_EVERY: Duration = Duration::from_secs(15);
 /// Pages remembered by the back button.
 const BACK_LIMIT: usize = 30;
 const SHELF_COLUMN_ROWS: usize = 4;
+const UNAVAILABLE: &str = "Esta canción no está disponible en tu país.";
+/// Unplayable songs skipped in a row before giving up (so a dead queue doesn't spin).
+const MAX_SKIPS: u32 = 5;
 
 /// Where the user is. Detail pages are fetched again when going back to them.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +73,8 @@ struct App {
     resume: Option<Duration>,
     ended_token: Option<u64>,
     error_token: Option<u64>,
+    /// Unplayable songs skipped since the last one that played.
+    skipped: u32,
 
     /// Song lists the UI can play by name ("search", "detail", "home/2", ...).
     lists: HashMap<String, Vec<Song>>,
@@ -155,6 +160,7 @@ fn main() {
             resume: None,
             ended_token: None,
             error_token: None,
+            skipped: 0,
             lists: HashMap::new(),
             card_songs: HashMap::new(),
             playlist_ids: Vec::new(),
@@ -235,12 +241,17 @@ fn wire_callbacks(ui: &AppWindow) {
         with_app(|app, ui| {
             set_shuffle(app, ui, shuffle);
             let songs = app.lists.get("detail").cloned().unwrap_or_default();
-            play_songs(app, ui, songs, 0, false);
+            let first = songs.iter().position(|s| !s.unavailable).unwrap_or(0);
+            play_songs(app, ui, songs, first, false);
         });
     });
     ui.on_detail_radio(|| {
         with_app(|app, ui| {
-            if let Some(seed) = app.lists.get("detail").and_then(|s| s.first()).cloned() {
+            let seed = app
+                .lists
+                .get("detail")
+                .and_then(|s| s.iter().find(|s| !s.unavailable));
+            if let Some(seed) = seed.cloned() {
                 play_songs(app, ui, vec![seed], 0, true);
             }
         });
@@ -663,6 +674,7 @@ fn show_library(app: &mut App, ui: &AppWindow) {
                     .unwrap_or_default()
                     .into(),
                 explicit: false,
+                unavailable: false,
             })
             .collect();
         ui.set_library_playlists(ModelRc::new(VecModel::from(playlist_rows)));
@@ -704,6 +716,11 @@ fn play_list(app: &mut App, ui: &AppWindow, key: &str, index: usize) {
 }
 
 fn play_songs(app: &mut App, ui: &AppWindow, songs: Vec<Song>, start: usize, autoplay: bool) {
+    if songs.get(start).is_some_and(|s| s.unavailable) {
+        show_toast(ui, UNAVAILABLE.into());
+        return;
+    }
+    let (songs, start) = drop_unavailable(songs, start);
     if songs.is_empty() {
         return;
     }
@@ -776,7 +793,11 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
                     }
                     _ => "No se pudo cargar la canción.".to_string(),
                 };
+                let unplayable = matches!(error, ytmusic::Error::Unplayable(_));
                 engine.fail(token, message);
+                if unplayable {
+                    later(move |app, ui| skip_unplayable(app, ui, token));
+                }
             }
         }
     });
@@ -851,6 +872,21 @@ fn maybe_extend_radio(app: &mut App) {
             }
         });
     });
+}
+
+/// Moves on to the next song after one that can't be played, like the Kotlin app.
+fn skip_unplayable(app: &mut App, ui: &AppWindow, token: u64) {
+    if app.engine.current_token() != token || app.skipped >= MAX_SKIPS {
+        return;
+    }
+    let current = app.queue.index();
+    if let Some(i) = app.queue.next_index(next_button_repeat(app.repeat))
+        && Some(i) != current
+    {
+        app.skipped += 1;
+        app.queue.jump(i);
+        start_current(app, ui, None);
+    }
 }
 
 fn handle_ended(app: &mut App, ui: &AppWindow) {
@@ -981,6 +1017,9 @@ fn start_status_timer(ui: &AppWindow) -> Timer {
 fn poll_status(app: &mut App, ui: &AppWindow) {
     let status = app.engine.status();
     let playing = status.state == PlaybackState::Playing;
+    if playing {
+        app.skipped = 0;
+    }
     ui.set_playing(playing);
     ui.global::<Player>().set_playing(playing);
     ui.set_loading(status.state == PlaybackState::Loading);
@@ -1071,6 +1110,7 @@ fn song_row(song: &Song) -> SongRow {
         duration: song.duration.map(format_time).unwrap_or_default().into(),
         art_url: song.thumbnail_sized(art::ROW_PX).unwrap_or_default().into(),
         explicit: song.explicit,
+        unavailable: song.unavailable,
     }
 }
 
@@ -1205,6 +1245,7 @@ fn session_to_song(s: &SessionSong) -> Song {
             .map(|d| Duration::from_secs(d as u64)),
         thumbnail: Some(s.thumbnail.clone()).filter(|t| !t.is_empty()),
         explicit: s.explicit,
+        unavailable: false,
     }
 }
 
@@ -1215,6 +1256,13 @@ fn next_button_repeat(mode: RepeatMode) -> RepeatMode {
     } else {
         RepeatMode::All
     }
+}
+
+/// Leaves out songs YouTube greys out (they can't be played) and keeps `start` on the same song.
+fn drop_unavailable(songs: Vec<Song>, start: usize) -> (Vec<Song>, usize) {
+    let before = songs.iter().take(start).filter(|s| s.unavailable).count();
+    let songs: Vec<Song> = songs.into_iter().filter(|s| !s.unavailable).collect();
+    (songs, start.saturating_sub(before))
 }
 
 fn repeat_number(mode: RepeatMode) -> i32 {
@@ -1279,6 +1327,27 @@ mod tests {
         assert_eq!(format_time(Duration::from_secs(0)), "0:00");
         assert_eq!(format_time(Duration::from_secs(205)), "3:25");
         assert_eq!(format_time(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    #[test]
+    fn unavailable_songs_are_left_out() {
+        let song = |id: &str, unavailable| Song {
+            video_id: id.into(),
+            unavailable,
+            ..Song::default()
+        };
+        let list = vec![
+            song("a", true),
+            song("b", false),
+            song("c", true),
+            song("d", false),
+        ];
+        let (kept, start) = drop_unavailable(list, 3);
+        assert_eq!(
+            kept.iter().map(|s| s.video_id.as_str()).collect::<Vec<_>>(),
+            ["b", "d"]
+        );
+        assert_eq!(kept[start].video_id, "d");
     }
 
     #[test]

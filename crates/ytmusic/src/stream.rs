@@ -1,8 +1,8 @@
 //! Finding a playable audio URL for a song: InnerTube player with the VISIONOS client first,
-//! then `yt-dlp` if it is installed. Same order as the Kotlin `DesktopStreamResolver`
-//! (its NewPipe and Piped fallbacks are not ported).
+//! then ANDROID_VR (some songs are "unavailable" to one client but not the other), then
+//! `yt-dlp` if it is installed.
 
-use crate::client::{ORIGIN_MUSIC, VISIONOS, YtMusic};
+use crate::client::{ANDROID_VR, ClientInfo, ORIGIN_MUSIC, VISIONOS, YtMusic};
 use crate::error::{Error, is_temporary_status};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -95,13 +95,23 @@ impl YtMusic {
     }
 
     fn resolve_once(&self, video_id: &str, low_quality: bool) -> Result<AudioStream, Error> {
-        let first_error = match self.visionos_stream(video_id, low_quality) {
-            Ok(stream) => return Ok(stream),
-            Err(error) => {
-                log::info!("{video_id}: VISIONOS failed: {error}");
-                error
+        let mut first_error = None;
+        for (client, source) in [(&VISIONOS, "visionos"), (&ANDROID_VR, "android_vr")] {
+            match self.player_stream(client, source, video_id, low_quality) {
+                Ok(stream) => return Ok(stream),
+                Err(error) => {
+                    log::info!("{video_id}: {} failed: {error}", client.name);
+                    // Keep a busy-server error over "unavailable", so the caller retries.
+                    if first_error
+                        .as_ref()
+                        .is_none_or(|e: &Error| !e.is_temporary())
+                    {
+                        first_error = Some(error);
+                    }
+                }
             }
-        };
+        }
+        let first_error = first_error.unwrap_or_else(|| Error::Unplayable("no stream".into()));
         match self.yt_dlp_stream(video_id, low_quality) {
             Ok(Some(stream)) => Ok(stream),
             Ok(None) => {
@@ -111,7 +121,6 @@ impl YtMusic {
             }
             Err(error) => {
                 self.reset_visitor_data();
-                // Report the busy-server error if there was one, so the caller retries.
                 Err(if first_error.is_temporary() {
                     first_error
                 } else {
@@ -121,10 +130,17 @@ impl YtMusic {
         }
     }
 
-    fn visionos_stream(&self, video_id: &str, low_quality: bool) -> Result<AudioStream, Error> {
+    fn player_stream(
+        &self,
+        client: &ClientInfo,
+        source: &'static str,
+        video_id: &str,
+        low_quality: bool,
+    ) -> Result<AudioStream, Error> {
         let body = json!({ "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true });
-        let response = self.post("player", &VISIONOS, body)?;
+        let response = self.post("player", client, body)?;
         let mut stream = pick_aac_format(&response, low_quality)?;
+        stream.source = source;
         stream.headers = media_headers(&stream.url);
         let probed = self.probe(&stream.url, &stream.headers)?;
         if stream.content_length == 0 {

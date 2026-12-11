@@ -316,6 +316,7 @@ fn parse_panel_video(r: &Value) -> Option<Song> {
         duration: parse_time(&runs_text(&r["lengthText"])),
         thumbnail: thumbnail_of(&r["thumbnail"]),
         explicit: false,
+        unavailable: r.get("unplayableText").is_some(),
     })
 }
 
@@ -365,6 +366,17 @@ mod tests {
         assert_eq!(page.songs.len(), 1);
         assert_eq!(page.shelves.len(), 1);
         assert_eq!(page.shelves[0].items[0].kind, ItemKind::Album);
+    }
+
+    #[test]
+    fn greyed_out_row_is_unavailable() {
+        let mut row =
+            song_row("x5DvEWNkNJ0", "Nuestro Sueño")["musicResponsiveListItemRenderer"].clone();
+        row["musicItemRendererDisplayPolicy"] =
+            json!("MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT");
+        assert!(crate::models::parse_list_item(&row).unwrap().unavailable);
+        let plain = &song_row("a", "b")["musicResponsiveListItemRenderer"];
+        assert!(!crate::models::parse_list_item(plain).unwrap().unavailable);
     }
 
     #[test]
