@@ -10,6 +10,8 @@ pub enum Error {
     Parse(String),
     /// YouTube refused to give a stream for this song.
     Unplayable(String),
+    /// Needs a signed-in account, or the saved session expired.
+    NotLoggedIn,
 }
 
 impl Error {
@@ -19,7 +21,7 @@ impl Error {
         match self {
             Error::Http(code) => is_temporary_status(*code),
             Error::Network(_) => true,
-            Error::Parse(_) | Error::Unplayable(_) => false,
+            Error::Parse(_) | Error::Unplayable(_) | Error::NotLoggedIn => false,
         }
     }
 }
@@ -36,6 +38,7 @@ impl fmt::Display for Error {
             Error::Network(msg) => write!(f, "network error: {msg}"),
             Error::Parse(msg) => write!(f, "unexpected answer: {msg}"),
             Error::Unplayable(msg) => write!(f, "not playable: {msg}"),
+            Error::NotLoggedIn => write!(f, "not signed in or session expired"),
         }
     }
 }

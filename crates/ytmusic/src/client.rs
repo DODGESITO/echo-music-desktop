@@ -112,6 +112,8 @@ pub struct YtMusic {
     pub(crate) agent: ureq::Agent,
     locale: Locale,
     visitor_data: Mutex<Option<String>>,
+    /// `Cookie` header of a signed-in YouTube Music session.
+    cookie: Mutex<Option<String>>,
 }
 
 impl YtMusic {
@@ -120,7 +122,19 @@ impl YtMusic {
             agent,
             locale,
             visitor_data: Mutex::new(None),
+            cookie: Mutex::new(None),
         }
+    }
+
+    /// Signs in with a YouTube Music cookie (`None` signs out).
+    pub fn set_cookie(&self, cookie: Option<String>) {
+        *self.cookie.lock().unwrap() = cookie
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
+    }
+
+    pub fn is_logged_in(&self) -> bool {
+        self.cookie.lock().unwrap().is_some()
     }
 
     pub fn agent(&self) -> &ureq::Agent {
@@ -161,7 +175,27 @@ impl YtMusic {
         &self,
         endpoint: &str,
         client: &ClientInfo,
+        body: Value,
+    ) -> Result<Value, Error> {
+        self.post_with(endpoint, client, body, false)
+    }
+
+    /// Like [`YtMusic::post`], with the account's cookie when signed in (WEB_REMIX only).
+    pub(crate) fn post_login(
+        &self,
+        endpoint: &str,
+        client: &ClientInfo,
+        body: Value,
+    ) -> Result<Value, Error> {
+        self.post_with(endpoint, client, body, true)
+    }
+
+    fn post_with(
+        &self,
+        endpoint: &str,
+        client: &ClientInfo,
         mut body: Value,
+        login: bool,
     ) -> Result<Value, Error> {
         let visitor = self.visitor_data().ok();
         body["context"] = self.context(client, visitor.as_deref());
@@ -184,6 +218,19 @@ impl YtMusic {
         if let Some(v) = &visitor {
             request = request.header("X-Goog-Visitor-Id", v);
         }
+        let cookie = if login && client.name == WEB_REMIX.name {
+            self.cookie.lock().unwrap().clone()
+        } else {
+            None
+        };
+        if let Some(cookie) = &cookie {
+            request = request
+                .header("Cookie", cookie)
+                .header("X-Goog-AuthUser", "0");
+            if let Some(auth) = sapisid_authorization(cookie, unix_time()) {
+                request = request.header("Authorization", auth);
+            }
+        }
         let mut response = request.send(body.to_string())?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
@@ -203,12 +250,12 @@ impl YtMusic {
         if let Some(p) = params {
             body["params"] = Value::from(p);
         }
-        self.post("browse", &WEB_REMIX, body)
+        self.post_login("browse", &WEB_REMIX, body)
     }
 
     /// Raw `browse` continuation answer.
     pub fn browse_continuation_raw(&self, token: &str) -> Result<Value, Error> {
-        self.post("browse", &WEB_REMIX, json!({ "continuation": token }))
+        self.post_login("browse", &WEB_REMIX, json!({ "continuation": token }))
     }
 
     /// Raw `next` answer: the "up next" list / radio for a song.
@@ -228,7 +275,7 @@ impl YtMusic {
         if let Some(p) = params {
             body["params"] = Value::from(p);
         }
-        self.post("next", &WEB_REMIX, body)
+        self.post_login("next", &WEB_REMIX, body)
     }
 
     fn context(&self, client: &ClientInfo, visitor: Option<&str>) -> Value {
@@ -295,5 +342,45 @@ mod tests {
         let body = ")]}'\n[[\"x\",1,[\"abc\",2,\"CgtLb2tFeGFtcGxl\",\"Cgs-later\"]]]";
         assert_eq!(parse_visitor_data(body).unwrap(), "CgtLb2tFeGFtcGxl");
         assert!(parse_visitor_data(")]}'\n[[1,2,[\"none\"]]]").is_err());
+    }
+}
+
+fn unix_time() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// `SAPISIDHASH <time>_<sha1("<time> <SAPISID> <origin>")>`, the header YouTube asks of signed-in
+/// web clients (same as the Kotlin `InnerTube.ytClient`).
+pub(crate) fn sapisid_authorization(cookie: &str, time: u64) -> Option<String> {
+    use sha1::{Digest, Sha1};
+    let value = |name: &str| {
+        cookie
+            .split(';')
+            .filter_map(|part| part.trim().split_once('='))
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.to_string())
+    };
+    let sapisid = value("SAPISID").or_else(|| value("__Secure-3PAPISID"))?;
+    let digest = Sha1::digest(format!("{time} {sapisid} {ORIGIN_MUSIC}").as_bytes());
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    Some(format!("SAPISIDHASH {time}_{hex}"))
+}
+
+#[cfg(test)]
+mod auth_tests {
+    use super::*;
+
+    #[test]
+    fn sapisid_hash_matches_known_value() {
+        // sha1("1700000000 abc https://music.youtube.com")
+        let auth = sapisid_authorization("SID=1; SAPISID=abc; HSID=2", 1_700_000_000).unwrap();
+        assert_eq!(
+            auth,
+            "SAPISIDHASH 1700000000_2f3ec011e870f3fbd0238c090c2062c208cead32"
+        );
+        assert!(sapisid_authorization("SID=1", 1).is_none());
     }
 }

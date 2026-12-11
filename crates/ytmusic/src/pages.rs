@@ -9,7 +9,7 @@ use crate::models::{
 use serde_json::Value;
 
 /// Most continuation pages read for one playlist (100 songs each).
-const MAX_PLAYLIST_PAGES: usize = 20;
+const MAX_PLAYLIST_PAGES: usize = 50;
 
 /// Everything a browse page shows.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -107,7 +107,13 @@ impl YtMusic {
                     .iter()
                     .filter_map(|i| parse_list_item(&i["musicResponsiveListItemRenderer"])),
             );
-            token = items.last().and_then(continuation_token);
+            token = items.last().and_then(continuation_token).or_else(|| {
+                // Older answer shape, still used for some signed-in lists such as "Liked music".
+                more["continuationContents"]["musicPlaylistShelfContinuation"]["continuations"][0]
+                    ["nextContinuationData"]["continuation"]
+                    .as_str()
+                    .map(str::to_owned)
+            });
         }
         Ok(page)
     }
@@ -130,7 +136,7 @@ impl YtMusic {
             Some("wAEB"),
         )?;
         let mut panels = Vec::new();
-        collect(&response, "playlistPanelVideoRenderer", &mut panels);
+        collect_renderers(&response, "playlistPanelVideoRenderer", &mut panels);
         Ok(panels.into_iter().filter_map(parse_panel_video).collect())
     }
 }
@@ -249,28 +255,35 @@ fn playlist_continuation(response: &Value) -> Option<String> {
 }
 
 fn continuation_items(response: &Value) -> Vec<Value> {
-    response["onResponseReceivedActions"]
+    let mut items: Vec<Value> = response["onResponseReceivedActions"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|a| a["appendContinuationItemsAction"]["continuationItems"].as_array())
         .flatten()
         .cloned()
-        .collect()
+        .collect();
+    if let Some(old) =
+        response["continuationContents"]["musicPlaylistShelfContinuation"]["contents"].as_array()
+    {
+        items.extend(old.iter().cloned());
+    }
+    items
 }
 
-fn collect<'a>(value: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+/// Every value stored under `key`, anywhere in `value`.
+pub(crate) fn collect_renderers<'a>(value: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
     match value {
         Value::Object(map) => {
             for (k, v) in map {
                 if k == key {
                     out.push(v);
                 } else {
-                    collect(v, key, out);
+                    collect_renderers(v, key, out);
                 }
             }
         }
-        Value::Array(items) => items.iter().for_each(|v| collect(v, key, out)),
+        Value::Array(items) => items.iter().for_each(|v| collect_renderers(v, key, out)),
         _ => {}
     }
 }

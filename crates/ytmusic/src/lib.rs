@@ -3,6 +3,7 @@
 //! Guest session (visitorData), search, browse pages (home, explore, categories, album,
 //! artist, playlist), radio and resolving a playable audio stream.
 
+mod account;
 mod client;
 mod error;
 mod models;
@@ -10,6 +11,7 @@ mod pages;
 mod search;
 mod stream;
 
+pub use account::AccountInfo;
 pub use client::{Locale, YtMusic, http_agent};
 pub use error::{Error, is_temporary_status};
 pub use models::{Item, ItemKind, Shelf, Song, resize_thumbnail};

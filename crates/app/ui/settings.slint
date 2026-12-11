@@ -1,0 +1,220 @@
+// Ajustes: YouTube Music account (sign in, sync, sign out).
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, PillButton, Artwork } from "widgets.slint";
+
+component Section inherits Rectangle {
+    in property <string> title;
+    border-radius: 14px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        Text {
+            text: root.title;
+            color: Theme.text-muted;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+        }
+        @children
+    }
+}
+
+component Note inherits Text {
+    color: Theme.text-secondary;
+    font-size: 13px;
+    wrap: word-wrap;
+}
+
+export component SettingsPage inherits ScrollView {
+    // 0 signed out, 1 signing in (browser window open), 2 signed in
+    in property <int> account-state;
+    in property <string> account-name;
+    in property <string> account-email;
+    in property <string> account-avatar;
+    in property <string> account-status;
+    in property <bool> syncing;
+    in property <bool> can-browser-login;
+    callback login-browser;
+    callback login-cancel;
+    callback login-cookie(string);
+    callback logout;
+    callback sync-now;
+
+    property <bool> show-cookie;
+    property <bool> confirm-logout;
+
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 8px;
+        spacing: 16px;
+        alignment: start;
+        Text {
+            text: "Ajustes";
+            color: Theme.text;
+            font-size: 26px;
+            font-weight: 700;
+        }
+        Section {
+            title: "CUENTA DE YOUTUBE MUSIC";
+            if root.account-state == 2: HorizontalLayout {
+                spacing: 14px;
+                Artwork {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 28px;
+                    url: root.account-avatar;
+                    placeholder: Icons.person;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.account-name;
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    if root.account-email != "": Text {
+                        text: root.account-email;
+                        color: Theme.text-secondary;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                }
+            }
+            if root.account-state == 2: Note {
+                text: "Tus playlists y tus canciones que te gustan de YouTube Music se guardan en la Biblioteca. Las canciones que marques con el corazón se quedan solo en Echo Music.";
+            }
+            if root.account-state == 2 && !root.confirm-logout: HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                PillButton {
+                    text: root.syncing ? "Sincronizando…" : "Sincronizar ahora";
+                    icon: Icons.repeat;
+                    primary: true;
+                    clicked => {
+                        if (!root.syncing) {
+                            root.sync-now();
+                        }
+                    }
+                }
+                PillButton {
+                    text: "Cerrar sesión";
+                    icon: Icons.close;
+                    clicked => { root.confirm-logout = true; }
+                }
+            }
+            if root.account-state == 2 && root.confirm-logout: VerticalLayout {
+                spacing: 10px;
+                Note {
+                    text: "¿Cerrar sesión? Se borra la sesión guardada en esta PC. Tus playlists y favoritos se quedan en la Biblioteca.";
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    PillButton {
+                        text: "Sí, cerrar sesión";
+                        icon: Icons.close;
+                        primary: true;
+                        clicked => {
+                            root.confirm-logout = false;
+                            root.logout();
+                        }
+                    }
+                    PillButton {
+                        text: "No";
+                        icon: Icons.back;
+                        clicked => { root.confirm-logout = false; }
+                    }
+                }
+            }
+            if root.account-state == 1: VerticalLayout {
+                spacing: 12px;
+                Note {
+                    text: "Inicia sesión con tu cuenta de Google en la ventana que se abrió. Cuando termines, se cerrará sola y Echo Music se conectará.";
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    PillButton {
+                        text: "Cancelar";
+                        icon: Icons.close;
+                        clicked => { root.login-cancel(); }
+                    }
+                }
+            }
+            if root.account-state == 0: VerticalLayout {
+                spacing: 12px;
+                Note {
+                    text: "Conecta tu cuenta para traer tus playlists y tus canciones que te gustan. Tu contraseña se escribe solo en la página de Google; Echo Music no la ve.";
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    if root.can-browser-login: PillButton {
+                        text: "Iniciar sesión con Google";
+                        icon: Icons.person;
+                        primary: true;
+                        clicked => { root.login-browser(); }
+                    }
+                    PillButton {
+                        text: root.show-cookie ? "Ocultar cookie" : "Usar una cookie";
+                        icon: Icons.more;
+                        clicked => { root.show-cookie = !root.show-cookie; }
+                    }
+                }
+                if root.show-cookie: VerticalLayout {
+                    spacing: 10px;
+                    Note {
+                        text: "1. Abre music.youtube.com en tu navegador e inicia sesión.\n2. Abre las herramientas de desarrollo (F12) → Red, recarga y elige una petición a music.youtube.com.\n3. Copia el valor completo del encabezado \"cookie\" (debe incluir SAPISID) y pégalo aquí.";
+                    }
+                    Rectangle {
+                        height: 44px;
+                        border-radius: 10px;
+                        background: Theme.surface-elevated;
+                        border-width: 1px;
+                        border-color: cookie.has-focus ? Theme.accent.with-alpha(0.7) : Theme.border;
+                        cookie := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: 100%;
+                            input-type: InputType.password;
+                            single-line: true;
+                            color: Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            accepted => { root.login-cookie(self.text); self.text = ""; }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            text: "Conectar";
+                            icon: Icons.play;
+                            primary: true;
+                            clicked => {
+                                root.login-cookie(cookie.text);
+                                cookie.text = "";
+                            }
+                        }
+                    }
+                }
+            }
+            if root.account-status != "": Note {
+                text: root.account-status;
+                color: Theme.text-muted;
+            }
+        }
+        Section {
+            title: "ACERCA DE";
+            Note {
+                text: "Echo Music para Windows, versión de prueba en Rust (Fase 3).";
+            }
+        }
+    }
+}

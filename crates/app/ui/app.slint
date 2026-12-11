@@ -1,4 +1,5 @@
 import { ListView, ScrollView } from "std-widgets.slint";
+import { SettingsPage } from "settings.slint";
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
@@ -89,29 +90,6 @@ component Sidebar inherits Rectangle {
     }
 }
 
-// Shown for sections that are not ported yet.
-component ComingSoon inherits Rectangle {
-    in property <string> title;
-    in property <string> message;
-    VerticalLayout {
-        alignment: center;
-        spacing: 10px;
-        Text {
-            text: root.title;
-            color: Theme.text;
-            font-size: 26px;
-            font-weight: 700;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: root.message;
-            color: Theme.text-secondary;
-            font-size: 14px;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-    }
-}
 
 // Header of an album, artist or playlist page.
 export struct DetailData {
@@ -517,6 +495,20 @@ export component AppWindow inherits Window {
     in-out property <float> volume: 0.8;
     in property <string> toast;
 
+    // Account (Ajustes)
+    in property <int> account-state;
+    in property <string> account-name;
+    in property <string> account-email;
+    in property <string> account-avatar;
+    in property <string> account-status;
+    in property <bool> syncing;
+    in property <bool> can-browser-login;
+    callback login-browser;
+    callback login-cancel;
+    callback login-cookie(string);
+    callback logout;
+    callback sync-now;
+
     callback search(string);
     // Plays song `index` of the list named `key` ("search", "detail", "library", "queue",
     // "home/3", "explore/1", "detail/0").
@@ -758,9 +750,19 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    if root.page == Page.settings: ComingSoon {
-                        title: "Ajustes";
-                        message: "Versión de prueba en Rust (Fase 2). Los ajustes llegan en la Fase 3.";
+                    if root.page == Page.settings: SettingsPage {
+                        account-state: root.account-state;
+                        account-name: root.account-name;
+                        account-email: root.account-email;
+                        account-avatar: root.account-avatar;
+                        account-status: root.account-status;
+                        syncing: root.syncing;
+                        can-browser-login: root.can-browser-login;
+                        login-browser => { root.login-browser(); }
+                        login-cancel => { root.login-cancel(); }
+                        login-cookie(c) => { root.login-cookie(c); }
+                        logout => { root.logout(); }
+                        sync-now => { root.sync-now(); }
                     }
                     // Queue drawer
                     if root.queue-open: Rectangle {

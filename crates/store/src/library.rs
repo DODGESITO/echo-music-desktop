@@ -115,6 +115,30 @@ impl Library {
         self.save()
     }
 
+    /// Adds songs liked on YouTube that aren't favorites yet. `remote` comes newest first; new
+    /// songs go on top in that order and saved ones keep their place. Returns how many were added.
+    pub fn merge_synced_favorites(&mut self, remote: Vec<SavedSong>) -> io::Result<usize> {
+        let mut known: std::collections::HashSet<String> =
+            self.data.favorites.iter().map(|s| s.id.clone()).collect();
+        let now = crate::now_millis();
+        let added: Vec<SavedSong> = remote
+            .into_iter()
+            .filter(|s| known.insert(s.id.clone()))
+            .enumerate()
+            .map(|(i, mut s)| {
+                s.timestamp = now - i as i64;
+                s
+            })
+            .collect();
+        let count = added.len();
+        if count > 0 {
+            let old = std::mem::take(&mut self.data.favorites);
+            self.data.favorites = added.into_iter().chain(old).collect();
+            self.save()?;
+        }
+        Ok(count)
+    }
+
     pub fn clear_history(&mut self) -> io::Result<()> {
         self.data.history.clear();
         self.save()
@@ -174,6 +198,18 @@ mod tests {
                 .unwrap()
         );
         assert!(!lib.is_favorite("c3"));
+    }
+
+    #[test]
+    fn merges_liked_songs_on_top() {
+        let dir = temp_dir("merge");
+        let mut lib = Library::load(&dir).unwrap();
+        lib.toggle_favorite(SavedSong::new("old", "t", &[], None, None))
+            .unwrap();
+        let remote = ["n1", "old", "n2", "n1"].map(|id| SavedSong::new(id, "t", &[], None, None));
+        assert_eq!(lib.merge_synced_favorites(remote.to_vec()).unwrap(), 2);
+        let ids: Vec<&str> = lib.favorites().iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["n1", "n2", "old"]);
     }
 
     #[test]

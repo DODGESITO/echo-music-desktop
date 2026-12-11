@@ -7,12 +7,15 @@
 //!   half a file.
 //! - A file that cannot be read is renamed to `<name>.broken-<time>` instead of being overwritten.
 
+mod account;
 mod files;
 mod library;
 mod playlists;
 mod preferences;
+pub mod secret;
 mod session;
 
+pub use account::{Account, clear_account, load_account, save_account};
 pub use files::data_dir;
 pub use library::{Library, SavedSong};
 pub use playlists::{Playlists, UserPlaylist};

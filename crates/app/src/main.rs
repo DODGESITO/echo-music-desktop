@@ -1,7 +1,9 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod art;
+mod login;
 mod queue;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
@@ -88,6 +90,12 @@ struct App {
     detail_generation: u64,
     home_loaded: bool,
     explore_loaded: bool,
+
+    /// Signed-in YouTube Music account.
+    account: Option<store::Account>,
+    /// Browser sign-in window in progress.
+    login: Option<login::Login>,
+    syncing: bool,
 }
 
 thread_local! {
@@ -170,12 +178,16 @@ fn main() {
             detail_generation: 0,
             home_loaded: false,
             explore_loaded: false,
+            account: None,
+            login: None,
+            syncing: false,
         })
     });
 
     wire_callbacks(&ui);
     with_app(|app, ui| {
         restore_session(app, ui);
+        account::init(app, ui);
         load_home(app, ui);
     });
     let _status_timer = start_status_timer(&ui);
@@ -185,7 +197,7 @@ fn main() {
         run_demo(&ui, query);
     }
     // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
-    // page:library) opens that page on start.
+    // page:settings, page:library/N) opens that page on start.
     if let Ok(spec) = std::env::var("ECHO_MUSIC_OPEN") {
         with_app(|app, ui| open_spec(app, ui, &spec));
     }
@@ -200,10 +212,28 @@ fn main() {
     with_app(|app, _| {
         save_session(app);
         save_prefs(app);
+        if let Some(login) = app.login.take() {
+            login.cancel();
+        }
     });
 }
 
 fn wire_callbacks(ui: &AppWindow) {
+    ui.on_login_browser(|| {
+        with_app(account::login_browser);
+    });
+    ui.on_login_cancel(|| {
+        with_app(account::cancel_login);
+    });
+    ui.on_login_cookie(|cookie| {
+        with_app(|app, ui| account::connect(app, ui, cookie.to_string()));
+    });
+    ui.on_logout(|| {
+        with_app(account::logout);
+    });
+    ui.on_sync_now(|| {
+        with_app(account::sync);
+    });
     ui.on_search(|query| {
         with_app(|app, ui| search(app, ui, query.trim().to_string()));
     });
@@ -429,6 +459,7 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
             }
             View::Page(match id {
                 "explore" => Page::Explore,
+                "settings" => Page::Settings,
                 id if id.starts_with("library") => Page::Library,
                 _ => Page::Home,
             })
@@ -567,7 +598,8 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
             ui.set_detail_loading(false);
             return;
         }
-        remote = Target::Playlist(id.clone());
+        // Synced YouTube playlists are saved as "yt_<playlist id>".
+        remote = Target::Playlist(id.trim_start_matches("yt_").to_string());
     }
 
     ui.set_detail_loading(true);

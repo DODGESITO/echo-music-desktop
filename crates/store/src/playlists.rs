@@ -82,14 +82,19 @@ impl Playlists {
     }
 
     /// Creates an empty local playlist at the top of the list and returns its id.
-    pub fn create(&mut self, title: &str) -> io::Result<String> {
+    pub fn create(&mut self, title: &str, author: &str) -> io::Result<String> {
         let id = format!("local_{}", crate::now_millis());
+        let title = title.trim();
         self.list.insert(
             0,
             UserPlaylist {
                 id: id.clone(),
-                title: title.to_string(),
-                author: default_author(),
+                title: if title.is_empty() {
+                    "Nueva playlist".into()
+                } else {
+                    title.to_string()
+                },
+                author: author.to_string(),
                 thumbnail_url: None,
                 source_type: default_source(),
                 saved_songs: Vec::new(),
@@ -98,6 +103,37 @@ impl Playlists {
         );
         write_json(&self.path, &self.list)?;
         Ok(id)
+    }
+
+    /// Replaces the playlist with the same id (keeping fields this version doesn't know) or
+    /// adds it at the top, like the Kotlin `PlaylistStore.savePlaylist`.
+    pub fn save_playlist(&mut self, mut playlist: UserPlaylist) -> io::Result<()> {
+        match self.list.iter_mut().find(|p| p.id == playlist.id) {
+            Some(existing) => {
+                let mut extra = std::mem::take(&mut existing.extra);
+                extra.extend(std::mem::take(&mut playlist.extra));
+                playlist.extra = extra;
+                *existing = playlist;
+            }
+            None => self.list.insert(0, playlist),
+        }
+        write_json(&self.path, &self.list)
+    }
+
+    /// Saves several playlists with one write (used by the YouTube sync).
+    pub fn save_all(&mut self, playlists: Vec<UserPlaylist>) -> io::Result<()> {
+        for mut playlist in playlists {
+            match self.list.iter_mut().find(|p| p.id == playlist.id) {
+                Some(existing) => {
+                    let mut extra = std::mem::take(&mut existing.extra);
+                    extra.extend(std::mem::take(&mut playlist.extra));
+                    playlist.extra = extra;
+                    *existing = playlist;
+                }
+                None => self.list.push(playlist),
+            }
+        }
+        write_json(&self.path, &self.list)
     }
 }
 
@@ -134,7 +170,14 @@ mod tests {
                 .unwrap();
         assert_eq!(written[0]["pinned"], true);
         assert_eq!(written[0]["savedSongs"][1]["id"], "b");
-        let id = p.create("Nueva").unwrap();
+        let id = p.create("Nueva", "Ana").unwrap();
         assert_eq!(Playlists::load(&dir).unwrap().list()[0].id, id);
+        let mut yt = p.get("yt").unwrap().clone();
+        yt.title = "Renombrada".into();
+        yt.extra.clear();
+        p.save_playlist(yt).unwrap();
+        let reloaded = Playlists::load(&dir).unwrap();
+        assert_eq!(reloaded.get("yt").unwrap().title, "Renombrada");
+        assert_eq!(reloaded.get("local_1").unwrap().extra["pinned"], true);
     }
 }
