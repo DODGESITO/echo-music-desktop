@@ -1,6 +1,10 @@
-//! "Iniciar sesión con Google": opens Google's sign-in page in its own Edge/Chrome window and,
-//! once the user has signed in there, reads the music.youtube.com cookies from that window
-//! through the browser's local DevTools port. Port of the Kotlin `EdgeAuthService`.
+//! "Iniciar sesión con Google": opens Google's sign-in page in a window of the default browser
+//! (Chrome, Edge or another Chromium browser) with its own profile. When the user closes that
+//! window, the profile is opened again without a window and its music.youtube.com cookies are
+//! read through the browser's local DevTools port.
+//!
+//! Google refuses to sign in a browser that is being driven over DevTools ("this browser may
+//! not be secure"), so DevTools is only switched on after the sign-in window is closed.
 //!
 //! The user types their password only in Google's own page; this code never sees it. The
 //! browser keeps its own profile in `~/.echomusic/browser_auth_profile`, deleted on logout.
@@ -18,8 +22,20 @@ const LOGIN_URL: &str =
 const COOKIE_URLS: [&str; 2] = ["https://music.youtube.com", "https://youtube.com"];
 /// Signed in once any of these exists for YouTube.
 const LOGGED_IN_COOKIES: [&str; 3] = ["LOGIN_INFO", "SAPISID", "SID"];
-const TIMEOUT: Duration = Duration::from_secs(180);
-const POLL: Duration = Duration::from_millis(1200);
+/// How long the sign-in window may stay open.
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How long reading the cookies afterwards may take.
+const READ_TIMEOUT: Duration = Duration::from_secs(25);
+const POLL: Duration = Duration::from_millis(500);
+/// Chromium browsers that understand the flags used here.
+const CHROMIUM: [&str; 6] = [
+    "chrome.exe",
+    "msedge.exe",
+    "brave.exe",
+    "vivaldi.exe",
+    "chromium.exe",
+    "thorium.exe",
+];
 
 pub enum Outcome {
     /// The `Cookie` header for music.youtube.com.
@@ -39,15 +55,19 @@ impl Login {
     }
 }
 
+/// The default browser if it is Chromium-based, else Chrome, else Edge.
 pub fn browser_path() -> Option<PathBuf> {
+    if let Some(default) = default_browser().filter(|p| is_chromium(p) && p.is_file()) {
+        return Some(default);
+    }
     let program_files = [
-        std::env::var_os("ProgramFiles(x86)"),
         std::env::var_os("ProgramFiles"),
+        std::env::var_os("ProgramFiles(x86)"),
         std::env::var_os("LOCALAPPDATA"),
     ];
     let relative = [
-        "Microsoft/Edge/Application/msedge.exe",
         "Google/Chrome/Application/chrome.exe",
+        "Microsoft/Edge/Application/msedge.exe",
     ];
     relative.iter().find_map(|rel| {
         program_files
@@ -56,6 +76,84 @@ pub fn browser_path() -> Option<PathBuf> {
             .map(|base| Path::new(base).join(rel))
             .find(|p| p.is_file())
     })
+}
+
+fn is_chromium(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| CHROMIUM.iter().any(|c| n.eq_ignore_ascii_case(c)))
+}
+
+/// Program that opens https links, from the user's choice in Windows settings.
+#[cfg(windows)]
+fn default_browser() -> Option<PathBuf> {
+    let prog_id = registry::read(
+        registry::CURRENT_USER,
+        r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+        "ProgId",
+    )?;
+    let command = registry::read(
+        registry::CLASSES_ROOT,
+        &format!(r"{prog_id}\shell\open\command"),
+        "",
+    )?;
+    command_program(&command)
+}
+
+#[cfg(not(windows))]
+fn default_browser() -> Option<PathBuf> {
+    None
+}
+
+/// `"C:\...\chrome.exe" --single-argument %1` → `C:\...\chrome.exe`.
+fn command_program(command: &str) -> Option<PathBuf> {
+    let command = command.trim();
+    let program = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => command.split(' ').next()?,
+    };
+    (!program.is_empty()).then(|| PathBuf::from(program))
+}
+
+#[cfg(windows)]
+mod registry {
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW,
+    };
+
+    pub const CURRENT_USER: HKEY = HKEY_CURRENT_USER;
+    pub const CLASSES_ROOT: HKEY = HKEY_CLASSES_ROOT;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// A text value; `name` "" is the key's default value.
+    pub fn read(root: HKEY, key: &str, name: &str) -> Option<String> {
+        let key = wide(key);
+        let name = wide(name);
+        let mut buffer = vec![0u16; 1024];
+        let mut size = (buffer.len() * 2) as u32;
+        // SAFETY: the strings are NUL-terminated and `size` is the buffer's size in bytes.
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        let len = (size as usize / 2).min(buffer.len());
+        let text = String::from_utf16_lossy(&buffer[..len]);
+        let text = text.trim_end_matches('\0').to_string();
+        (!text.is_empty()).then_some(text)
+    }
 }
 
 /// Opens the sign-in window and calls `done` (on a worker thread) when it finishes.
@@ -71,17 +169,19 @@ pub fn start(profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + 'static) 
 
 fn run(profile_dir: &Path, cancelled: &AtomicBool) -> Outcome {
     let Some(browser) = browser_path() else {
-        return Outcome::Failed("No se encontró Microsoft Edge ni Google Chrome.".into());
+        return Outcome::Failed(
+            "No se encontró Chrome, Edge ni otro navegador compatible. Usa la opción de la cookie."
+                .into(),
+        );
     };
+    // Fresh profile each time: one left by another browser (Edge, then Chrome) can fail to open.
+    let _ = std::fs::remove_dir_all(profile_dir);
     if let Err(e) = std::fs::create_dir_all(profile_dir) {
         return Outcome::Failed(format!("No se pudo preparar el navegador: {e}"));
     }
-    // Port 0: the browser picks a free port and writes it here, so no fixed, guessable port.
-    let port_file = profile_dir.join("DevToolsActivePort");
-    let _ = std::fs::remove_file(&port_file);
-    let mut child = match Command::new(&browser)
-        .arg("--remote-debugging-port=0")
-        .arg("--remote-debugging-address=127.0.0.1")
+
+    // 1. A normal window (no DevTools) where the user signs in, until they close it.
+    let mut window = match Command::new(&browser)
         .arg(format!("--user-data-dir={}", profile_dir.display()))
         .arg("--no-first-run")
         .arg("--no-default-browser-check")
@@ -91,26 +191,60 @@ fn run(profile_dir: &Path, cancelled: &AtomicBool) -> Outcome {
         Ok(child) => child,
         Err(e) => return Outcome::Failed(format!("No se pudo abrir el navegador: {e}")),
     };
-    let outcome = wait_for_cookie(&mut child, &port_file, cancelled);
-    let _ = child.kill();
+    let started = Instant::now();
+    loop {
+        thread::sleep(POLL);
+        if cancelled.load(Ordering::SeqCst) {
+            let _ = window.kill();
+            return Outcome::Cancelled;
+        }
+        if matches!(window.try_wait(), Ok(Some(_))) {
+            break;
+        }
+        if started.elapsed() > SIGN_IN_TIMEOUT {
+            let _ = window.kill();
+            return Outcome::Failed("Se acabó el tiempo de espera. Intenta de nuevo.".into());
+        }
+    }
+
+    // 2. The same profile without a window, with DevTools on, just to read the cookies.
+    // Port 0: the browser picks a free port and writes it here, so no fixed, guessable port.
+    let port_file = profile_dir.join("DevToolsActivePort");
+    let _ = std::fs::remove_file(&port_file);
+    let mut reader = match Command::new(&browser)
+        .arg("--headless=new")
+        .arg("--remote-debugging-port=0")
+        .arg("--remote-debugging-address=127.0.0.1")
+        .arg(format!("--user-data-dir={}", profile_dir.display()))
+        .arg("--no-first-run")
+        .arg("--no-default-browser-check")
+        .arg("--mute-audio")
+        .arg(COOKIE_URLS[0])
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(e) => return Outcome::Failed(format!("No se pudo abrir el navegador: {e}")),
+    };
+    let outcome = read_saved_cookie(&mut reader, &port_file, cancelled);
+    let _ = reader.kill();
+    let _ = reader.wait();
     outcome
 }
 
-fn wait_for_cookie(child: &mut Child, port_file: &Path, cancelled: &AtomicBool) -> Outcome {
+fn read_saved_cookie(child: &mut Child, port_file: &Path, cancelled: &AtomicBool) -> Outcome {
     let started = Instant::now();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(3)))
         .build()
         .into();
-    while started.elapsed() < TIMEOUT {
+    let mut signed_out = false;
+    while started.elapsed() < READ_TIMEOUT {
         thread::sleep(POLL);
         if cancelled.load(Ordering::SeqCst) {
             return Outcome::Cancelled;
         }
         if matches!(child.try_wait(), Ok(Some(_))) {
-            return Outcome::Failed(
-                "Se cerró la ventana del navegador antes de terminar de iniciar sesión.".into(),
-            );
+            break;
         }
         let Some(port) = read_port(port_file) else {
             continue;
@@ -118,10 +252,12 @@ fn wait_for_cookie(child: &mut Child, port_file: &Path, cancelled: &AtomicBool) 
         let Some(socket_url) = login_page_socket(&agent, port) else {
             continue;
         };
-        if let Some(cookies) = read_cookies(&socket_url)
-            && cookies
-                .iter()
-                .any(|(name, _)| LOGGED_IN_COOKIES.contains(&name.as_str()))
+        let Some(cookies) = read_cookies(&socket_url) else {
+            continue;
+        };
+        if cookies
+            .iter()
+            .any(|(name, _)| LOGGED_IN_COOKIES.contains(&name.as_str()))
         {
             let header = cookies
                 .iter()
@@ -130,8 +266,18 @@ fn wait_for_cookie(child: &mut Child, port_file: &Path, cancelled: &AtomicBool) 
                 .join("; ");
             return Outcome::Cookie(header);
         }
+        signed_out = true;
+        // The page may still be loading; give it a few more tries.
+        if started.elapsed() > Duration::from_secs(8) {
+            break;
+        }
     }
-    Outcome::Failed("Se acabó el tiempo de espera. Intenta de nuevo.".into())
+    Outcome::Failed(if signed_out {
+        "No se completó el inicio de sesión en la ventana. Intenta de nuevo y espera a ver YouTube Music antes de cerrarla.".into()
+    } else {
+        "No se pudo leer la sesión del navegador. Intenta de nuevo o usa la opción de la cookie."
+            .into()
+    })
 }
 
 /// First line of `DevToolsActivePort` is the port the browser chose.
@@ -222,6 +368,24 @@ fn read_cookies(socket_url: &str) -> Option<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_program_of_a_command() {
+        assert_eq!(
+            command_program(
+                r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --single-argument %1"#
+            ),
+            Some(PathBuf::from(
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+            ))
+        );
+        assert_eq!(
+            command_program(r"C:\Brave\brave.exe %1"),
+            Some(PathBuf::from(r"C:\Brave\brave.exe"))
+        );
+        assert!(is_chromium(Path::new(r"C:\x\MSEDGE.EXE")));
+        assert!(!is_chromium(Path::new(r"C:\x\firefox.exe")));
+    }
 
     #[test]
     fn only_talks_to_the_google_page_on_our_port() {

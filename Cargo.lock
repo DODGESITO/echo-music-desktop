@@ -1379,6 +1379,7 @@ dependencies = [
  "sys-locale",
  "tungstenite",
  "ureq",
+ "windows-sys 0.61.2",
  "ytmusic",
 ]
 
