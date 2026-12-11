@@ -1,0 +1,336 @@
+//! The "⋯" menu of every song row and the "add to playlist" window. Port of the Kotlin song
+//! menu and `AddToPlaylistModal` (new playlists are local, like there).
+
+use crate::{
+    App, AppWindow, Icons, MenuEntry, Target, View, later, load_detail, open_view, play_songs,
+    show_library, show_queue, show_toast, song_to_saved,
+};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::thread;
+use ytmusic::Song;
+
+/// The song the open menu (or the playlist window) is about.
+pub struct MenuTarget {
+    index: usize,
+    song: Song,
+}
+
+fn song_at(app: &App, key: &str, index: usize) -> Option<Song> {
+    if key == "queue" {
+        app.queue.songs().get(index).cloned()
+    } else {
+        app.lists.get(key)?.get(index).cloned()
+    }
+}
+
+/// Local playlist open in the detail page, if any (its songs can be removed).
+fn open_local_playlist(app: &App) -> Option<String> {
+    match &app.view {
+        View::Detail(Target::Saved(id))
+            if app.playlists.as_ref()?.get(id)?.source_type == "LOCAL" =>
+        {
+            Some(id.clone())
+        }
+        _ => None,
+    }
+}
+
+pub fn open(app: &mut App, ui: &AppWindow, key: &str, index: usize, x: f32, y: f32) {
+    let Some(song) = song_at(app, key, index) else {
+        return;
+    };
+    let icons = ui.global::<Icons>();
+    let entry = |label: &str, icon: SharedString, action: &str| MenuEntry {
+        label: label.into(),
+        icon,
+        action: action.into(),
+    };
+    let mut items = Vec::new();
+    if !song.unavailable {
+        items.push(entry("Reproducir a continuación", icons.get_next(), "next"));
+        items.push(entry("Añadir a la cola", icons.get_queue(), "queue"));
+        items.push(entry("Iniciar radio", icons.get_radio(), "radio"));
+    }
+    items.push(entry(
+        "Añadir a una playlist…",
+        icons.get_library(),
+        "playlist",
+    ));
+    let liked = app
+        .library
+        .as_ref()
+        .is_some_and(|l| l.is_favorite(&song.video_id));
+    items.push(if liked {
+        entry("Quitar de favoritos", icons.get_favorite(), "like")
+    } else {
+        entry("Añadir a favoritos", icons.get_favorite_border(), "like")
+    });
+    if song.album_id.is_some() {
+        items.push(entry("Ir al álbum", icons.get_album(), "album"));
+    }
+    if song.artist_id.is_some() {
+        items.push(entry("Ir al artista", icons.get_person(), "artist"));
+    }
+    if key == "queue" && app.queue.index() != Some(index) {
+        items.push(entry(
+            "Quitar de la cola",
+            icons.get_close(),
+            "remove-queue",
+        ));
+    }
+    if key == "detail" && open_local_playlist(app).is_some() {
+        items.push(entry(
+            "Quitar de esta playlist",
+            icons.get_close(),
+            "remove-playlist",
+        ));
+    }
+    ui.set_menu_title(song.title.as_str().into());
+    ui.set_menu_items(ModelRc::new(VecModel::from(items)));
+    ui.set_menu_x(x);
+    ui.set_menu_y(y);
+    ui.set_menu_open(true);
+    app.menu = Some(MenuTarget { index, song });
+}
+
+pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
+    let Some(target) = app.menu.take() else {
+        return;
+    };
+    let song = target.song.clone();
+    match action {
+        "next" | "queue" if app.queue.current().is_none() => {
+            play_songs(app, ui, vec![song], 0, false);
+        }
+        "next" => {
+            app.queue.insert_next(song);
+            show_queue(app, ui);
+            show_toast(ui, "Sonará a continuación.".into());
+        }
+        "queue" => {
+            let added = app.queue.append([song]);
+            show_queue(app, ui);
+            show_toast(
+                ui,
+                if added > 0 {
+                    "Añadida a la cola."
+                } else {
+                    "Ya está en la cola."
+                }
+                .into(),
+            );
+        }
+        "radio" => play_songs(app, ui, vec![song], 0, true),
+        "like" => toggle_favorite(app, ui, &song),
+        "album" => {
+            if let Some(id) = song.album_id {
+                open_view(app, ui, View::Detail(Target::Album(id)), true);
+            }
+        }
+        "artist" => {
+            if let Some(id) = song.artist_id {
+                open_view(app, ui, View::Detail(Target::Artist(id)), true);
+            }
+        }
+        "remove-queue" => {
+            if app.queue.remove(target.index) {
+                show_queue(app, ui);
+            }
+        }
+        "remove-playlist" => remove_from_playlist(app, ui, &song),
+        "playlist" => {
+            open_picker(app, ui, &song);
+            app.menu = Some(target);
+        }
+        _ => {}
+    }
+}
+
+fn toggle_favorite(app: &mut App, ui: &AppWindow, song: &Song) {
+    let Some(library) = app.library.as_mut() else {
+        show_toast(
+            ui,
+            "No se pudo leer tu biblioteca, así que no se guardan cambios.".into(),
+        );
+        return;
+    };
+    match library.toggle_favorite(song_to_saved(song)) {
+        Ok(liked) => {
+            if app
+                .queue
+                .current()
+                .is_some_and(|s| s.video_id == song.video_id)
+            {
+                ui.set_liked(liked);
+            }
+            show_toast(
+                ui,
+                if liked {
+                    "Añadida a favoritos."
+                } else {
+                    "Quitada de favoritos."
+                }
+                .into(),
+            );
+            show_library(app, ui);
+        }
+        Err(e) => {
+            log::warn!("favorites: {e}");
+            show_toast(ui, "No se pudo guardar el cambio.".into());
+        }
+    }
+}
+
+fn remove_from_playlist(app: &mut App, ui: &AppWindow, song: &Song) {
+    let Some(id) = open_local_playlist(app) else {
+        return;
+    };
+    let Some(store) = app.playlists.as_mut() else {
+        return;
+    };
+    match store.remove_song(&id, &song.video_id) {
+        Ok(true) => {
+            show_toast(ui, format!("\"{}\" quitada de la playlist.", song.title));
+            load_detail(app, ui, Target::Saved(id));
+            show_library(app, ui);
+        }
+        Ok(false) => {}
+        Err(e) => {
+            log::warn!("playlist: {e}");
+            show_toast(ui, "No se pudo guardar el cambio.".into());
+        }
+    }
+}
+
+/// Playlists a song can be added to: local ones, and the user's YouTube Music ones when signed in.
+fn editable(app: &App) -> Vec<(String, String)> {
+    let signed_in = app.account.is_some();
+    app.playlists
+        .as_ref()
+        .map(|p| {
+            p.list()
+                .iter()
+                .filter(|p| {
+                    p.source_type == "LOCAL" || (signed_in && p.source_type == "YOUTUBE_MUSIC")
+                })
+                .map(|p| (p.id.clone(), p.title.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn open_picker(app: &mut App, ui: &AppWindow, song: &Song) {
+    let playlists = editable(app);
+    let names: Vec<SharedString> = playlists.iter().map(|(_, t)| t.as_str().into()).collect();
+    app.picker_ids = playlists.into_iter().map(|(id, _)| id).collect();
+    ui.set_picker_song(format!("{} · {}", song.title, song.artists.join(", ")).into());
+    ui.set_picker_names(ModelRc::new(VecModel::from(names)));
+    ui.set_picker_open(true);
+}
+
+pub fn pick(app: &mut App, ui: &AppWindow, index: usize) {
+    let Some(id) = app.picker_ids.get(index).cloned() else {
+        return;
+    };
+    let Some(target) = app.menu.take() else {
+        return;
+    };
+    ui.set_picker_open(false);
+    add_to(app, ui, &id, target.song);
+}
+
+fn add_to(app: &mut App, ui: &AppWindow, id: &str, song: Song) {
+    let Some(playlist) = app.playlists.as_ref().and_then(|p| p.get(id)).cloned() else {
+        return;
+    };
+    if playlist.saved_songs.iter().any(|s| s.id == song.video_id) {
+        show_toast(ui, format!("Ya está en \"{}\".", playlist.title));
+        return;
+    }
+    if playlist.source_type != "YOUTUBE_MUSIC" {
+        save_added(app, ui, id, &playlist.title, &song);
+        return;
+    }
+    // YouTube Music playlists change on the account too, so the next sync keeps the song.
+    show_toast(ui, format!("Añadiendo a \"{}\"…", playlist.title));
+    let yt = app.yt.clone();
+    let id = id.to_string();
+    thread::spawn(move || {
+        let result = yt.add_to_playlist(id.trim_start_matches("yt_"), &song.video_id);
+        later(move |app, ui| match result {
+            Ok(()) => save_added(app, ui, &id, &playlist.title, &song),
+            Err(e) => {
+                log::warn!("add to playlist: {e}");
+                show_toast(
+                    ui,
+                    format!(
+                        "YouTube Music no permitió editar \"{}\" (¿es una playlist de otra persona?).",
+                        playlist.title
+                    ),
+                );
+            }
+        });
+    });
+}
+
+fn save_added(app: &mut App, ui: &AppWindow, id: &str, title: &str, song: &Song) {
+    let Some(store) = app.playlists.as_mut() else {
+        return;
+    };
+    match store.add_song(id, song_to_saved(song)) {
+        Ok(_) => {
+            show_toast(ui, format!("\"{}\" añadida a \"{title}\".", song.title));
+            show_library(app, ui);
+            if app.view == View::Detail(Target::Saved(id.to_string())) {
+                load_detail(app, ui, Target::Saved(id.to_string()));
+            }
+        }
+        Err(e) => {
+            log::warn!("playlist: {e}");
+            show_toast(ui, "No se pudo guardar el cambio.".into());
+        }
+    }
+}
+
+pub fn create(app: &mut App, ui: &AppWindow, title: &str) {
+    if title.trim().is_empty() {
+        return;
+    }
+    let Some(target) = app.menu.take() else {
+        return;
+    };
+    let author = app
+        .account
+        .as_ref()
+        .map_or("Echo Music".to_string(), |a| a.name.clone());
+    let Some(store) = app.playlists.as_mut() else {
+        show_toast(
+            ui,
+            "No se pudieron leer tus playlists, así que no se guardan cambios.".into(),
+        );
+        return;
+    };
+    match store.create(title, &author) {
+        Ok(id) => {
+            ui.set_picker_open(false);
+            let song = target.song;
+            if store.add_song(&id, song_to_saved(&song)).is_err() {
+                show_toast(ui, "No se pudo guardar el cambio.".into());
+            } else {
+                show_toast(
+                    ui,
+                    format!(
+                        "Playlist \"{}\" creada con \"{}\".",
+                        title.trim(),
+                        song.title
+                    ),
+                );
+            }
+            show_library(app, ui);
+        }
+        Err(e) => {
+            log::warn!("playlist: {e}");
+            show_toast(ui, "No se pudo crear la playlist.".into());
+        }
+    }
+}

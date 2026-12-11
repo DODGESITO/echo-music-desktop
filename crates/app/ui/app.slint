@@ -1,10 +1,11 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
+import { SongMenu, MenuEntry } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
-export { Theme, Player, Art, SongRow, CardData, SongColumn, ShelfData }
+export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData }
 
 // Pages in the sidebar, in order. SEARCH has no sidebar entry.
 export enum Page { home, explore, library, settings, search, detail }
@@ -506,6 +507,20 @@ export component AppWindow inherits Window {
     in property <int> repeat: 1;
     in-out property <bool> queue-open;
 
+    // Song menu ("⋯") and the "add to playlist" window
+    in-out property <bool> menu-open;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <string> menu-title;
+    in property <[MenuEntry]> menu-items;
+    callback song-menu(string, int, length, length);
+    callback menu-action(string);
+    in-out property <bool> picker-open;
+    in property <string> picker-song;
+    in property <[string]> picker-names;
+    callback picker-pick(int);
+    callback picker-create(string);
+
     // Lyrics drawer
     in-out property <bool> lyrics-open;
     in property <[LyricRow]> lyric-lines;
@@ -635,6 +650,7 @@ export component AppWindow inherits Window {
                                 song: song;
                                 number: i + 1;
                                 clicked => { root.play-list("search", i); }
+                                menu(x, y) => { root.song-menu("search", i, x, y); }
                             }
                         }
                     }
@@ -698,6 +714,7 @@ export component AppWindow inherits Window {
                                     song: song;
                                     number: i + 1;
                                     clicked => { root.play-list("detail", i); }
+                                menu(x, y) => { root.song-menu("detail", i, x, y); }
                                 }
                             }
                             Rectangle { height: 12px; }
@@ -730,6 +747,7 @@ export component AppWindow inherits Window {
                                 song: song;
                                 number: i + 1;
                                 clicked => { root.play-list("detail", i); }
+                                menu(x, y) => { root.song-menu("detail", i, x, y); }
                             }
                         }
                     }
@@ -779,6 +797,7 @@ export component AppWindow inherits Window {
                                 song: song;
                                 number: i + 1;
                                 clicked => { root.play-list("library", i); }
+                                menu(x, y) => { root.song-menu("library", i, x, y); }
                             }
                         }
                         if root.library-tab == 2 && root.library-playlists.length == 0: Text {
@@ -790,6 +809,7 @@ export component AppWindow inherits Window {
                             for playlist[i] in root.library-playlists: SongItem {
                                 song: playlist;
                                 show-number: false;
+                                has-menu: false;
                                 clicked => { root.open-playlist(i); }
                             }
                         }
@@ -857,6 +877,7 @@ export component AppWindow inherits Window {
                                     song: song;
                                     number: i + 1;
                                     clicked => { root.play-list("queue", i); }
+                                menu(x, y) => { root.song-menu("queue", i, x, y); }
                                 }
                             }
                         }
@@ -944,6 +965,136 @@ export component AppWindow inherits Window {
                 root.lyrics-shown(root.lyrics-open);
             }
             format-time(v) => { return root.format-time(v); }
+        }
+    }
+    if root.menu-open: TouchArea {
+        // Click outside closes the menu.
+        clicked => { root.menu-open = false; }
+        scroll-event => { root.menu-open = false; return accept; }
+    }
+    if root.menu-open: SongMenu {
+        x: max(8px, min(root.menu-x - self.width + 36px, root.width - self.width - 8px));
+        y: root.menu-y + self.height + 8px > root.height ? max(8px, root.menu-y - self.height - 40px) : root.menu-y;
+        title: root.menu-title;
+        items: root.menu-items;
+        picked(action) => {
+            root.menu-open = false;
+            root.menu-action(action);
+        }
+    }
+    if root.picker-open: Rectangle {
+        background: #000000a0;
+        TouchArea {
+            clicked => { root.picker-open = false; }
+        }
+        Rectangle {
+            width: 380px;
+            height: min(root.height - 80px, dialog.preferred-height);
+            border-radius: 14px;
+            background: Theme.surface-elevated;
+            border-width: 1px;
+            border-color: Theme.border;
+            TouchArea { }
+            dialog := VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text {
+                    text: "Añadir a una playlist";
+                    color: Theme.text;
+                    font-size: 17px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: root.picker-song;
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        height: 40px;
+                        horizontal-stretch: 1;
+                        border-radius: 10px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: new-name.has-focus ? Theme.accent.with-alpha(0.7) : Theme.border;
+                        new-name := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: 100%;
+                            single-line: true;
+                            color: Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            accepted => {
+                                if (self.text != "") {
+                                    root.picker-create(self.text);
+                                    self.text = "";
+                                }
+                            }
+                        }
+                        if new-name.text == "": Text {
+                            x: 12px;
+                            text: "Nueva playlist…";
+                            color: Theme.text-muted;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    PillButton {
+                        text: "Crear";
+                        icon: "";
+                        primary: true;
+                        horizontal-stretch: 0;
+                        clicked => {
+                            root.picker-create(new-name.text);
+                            new-name.text = "";
+                        }
+                    }
+                }
+                if root.picker-names.length == 0: Text {
+                    text: "Aún no tienes playlists que se puedan editar. Crea una arriba.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                ListView {
+                    height: min(root.picker-names.length * 42px, 360px);
+                    for name[i] in root.picker-names: Rectangle {
+                        height: 42px;
+                        border-radius: 8px;
+                        background: pt.has-hover ? #ffffff12 : transparent;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { d: Icons.queue; size: 18px; tint: Theme.text-secondary; }
+                            }
+                            Text {
+                                text: name;
+                                color: Theme.text;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        pt := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.picker-pick(i); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    PillButton {
+                        text: "Cerrar";
+                        icon: "";
+                        clicked => { root.picker-open = false; }
+                    }
+                }
+            }
         }
     }
 }

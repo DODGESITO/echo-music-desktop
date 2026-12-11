@@ -90,6 +90,50 @@ impl Queue {
         added
     }
 
+    /// Puts `song` right after the current one (moving it if it is already queued).
+    pub fn insert_next(&mut self, song: Song) {
+        let Some(current) = self.index else {
+            self.songs = vec![song];
+            self.index = Some(0);
+            return;
+        };
+        if self.songs[current].video_id == song.video_id {
+            return;
+        }
+        let mut at = current + 1;
+        if let Some(old) = self.songs.iter().position(|s| s.video_id == song.video_id) {
+            self.songs.remove(old);
+            if old < current {
+                self.index = Some(current - 1);
+                at -= 1;
+            }
+        }
+        if let Some(original) = &mut self.original
+            && !original.iter().any(|s| s.video_id == song.video_id)
+        {
+            original.push(song.clone());
+        }
+        self.songs.insert(at.min(self.songs.len()), song);
+    }
+
+    /// Removes a song that is not the one playing. Returns false if it can't be removed.
+    pub fn remove(&mut self, index: usize) -> bool {
+        let Some(current) = self.index else {
+            return false;
+        };
+        if index == current || index >= self.songs.len() {
+            return false;
+        }
+        let song = self.songs.remove(index);
+        if index < current {
+            self.index = Some(current - 1);
+        }
+        if let Some(original) = &mut self.original {
+            original.retain(|s| s.video_id != song.video_id);
+        }
+        true
+    }
+
     pub fn set_shuffle(&mut self, on: bool) {
         match (on, self.is_shuffled()) {
             (true, false) => self.shuffle_on(),
@@ -144,6 +188,13 @@ mod tests {
             .collect()
     }
 
+    fn song(id: &str) -> Song {
+        Song {
+            video_id: id.into(),
+            ..Song::default()
+        }
+    }
+
     fn ids(q: &Queue) -> Vec<&str> {
         q.songs().iter().map(|s| s.video_id.as_str()).collect()
     }
@@ -193,5 +244,19 @@ mod tests {
         assert_eq!(q.append(more), 2);
         q.set_shuffle(false);
         assert_eq!(ids(&q), vec!["v0", "v1", "v2", "v3"]);
+    }
+
+    #[test]
+    fn insert_next_and_remove() {
+        let mut q = Queue::default();
+        q.set(vec![song("a"), song("b"), song("c")], 1, false);
+        q.insert_next(song("a"));
+        assert_eq!(ids(&q), ["b", "a", "c"]);
+        assert_eq!(q.current().unwrap().video_id, "b");
+        q.insert_next(song("d"));
+        assert_eq!(ids(&q), ["b", "d", "a", "c"]);
+        assert!(!q.remove(0));
+        assert!(q.remove(3));
+        assert_eq!(ids(&q), ["b", "d", "a"]);
     }
 }

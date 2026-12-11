@@ -1,6 +1,6 @@
 # Plan de trabajo: Echo Music para PC en Rust + Slint
 
-Estado: **aprobado el 2026-12-10**. Fases 0, 1 y 2 terminadas el mismo día (ver "Avance").
+Estado: **aprobado el 2026-12-10**. Fases 0 a 3 terminadas el mismo día (ver "Avance").
 
 ## Objetivo
 
@@ -112,6 +112,16 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 - Carátulas: solo se descargan las que están en pantalla y se guardan en un caché de 24 MB en memoria.
 - Mediciones: **35–65 MB de RAM** según la página (65 MB en Inicio con todas las carátulas), **48 MB** reproduciendo.
 - Pendiente: crear playlists y añadir canciones desde la app, y el menú de cada canción (Fase 3).
+
+### Fase 3 (2026-12-10)
+- Cuenta: inicio de sesión en una ventana de Edge o Chrome (la contraseña se escribe solo en la página de Google) o pegando la cookie. La cookie se guarda cifrada con DPAPI y se reutiliza al abrir.
+- Sincronización de las playlists y de "Me gusta" de YouTube Music. Una playlist con canciones nunca se vacía si YouTube devuelve una lista vacía.
+- Letras de YouLy+, Paxsenix, BetterLyrics, SimpMusic, LRCLIB, KuGou y YouTube Music, pedidas en paralelo. Gana la primera sincronizada por prioridad, como en Kotlin; tarda ~150 ms con la caché vacía. Hay resaltado palabra por palabra, segunda voz y coros, y se puede elegir otro proveedor.
+- Romanización de japonés (diccionario IPADIC completo dentro del programa, con lindera), coreano, chino (pinyin), cirílico, hindi y punyabí. Traducción con tu propia clave de OpenRouter, DeepL o Mistral, guardada cifrada. Se configura en Ajustes → Letras.
+- Menú "⋯" en cada canción con estas opciones: reproducir a continuación, añadir a la cola, iniciar radio, añadir a una playlist (o crear una nueva), favoritos, ir al álbum o al artista, y quitar de la cola o de la playlist local.
+- Mediciones: **~57 MB de RAM** reproduciendo con la letra abierta. El programa pasó de ~20 MB a **~69 MB** por el diccionario japonés (elegido así a propósito).
+- Conocido: Paxsenix responde 403 (Cloudflare) y se salta; los demás proveedores lo cubren.
+- No probado aún con clics reales: el inicio de sesión (lo hace el usuario), la traducción con una clave real y añadir a una playlist de YouTube Music.
 
 ## Qué necesitaba aprobación (aprobado)
 

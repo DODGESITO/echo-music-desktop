@@ -5,6 +5,7 @@ mod account;
 mod art;
 mod login;
 mod lyrics_view;
+mod menu;
 mod queue;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
@@ -100,6 +101,11 @@ struct App {
 
     lyrics_client: Arc<lyrics::LyricsClient>,
     lyrics: lyrics_view::LyricsState,
+
+    /// Song the open "⋯" menu is about.
+    menu: Option<menu::MenuTarget>,
+    /// Playlist ids in the "add to playlist" window, in order.
+    picker_ids: Vec<String>,
 }
 
 thread_local! {
@@ -187,6 +193,8 @@ fn main() {
             syncing: false,
             lyrics_client: lyrics::LyricsClient::new(yt.clone()),
             lyrics: Default::default(),
+            menu: None,
+            picker_ids: Vec::new(),
         })
     });
 
@@ -231,6 +239,18 @@ fn main() {
 }
 
 fn wire_callbacks(ui: &AppWindow) {
+    ui.on_song_menu(|key, index, x, y| {
+        with_app(|app, ui| menu::open(app, ui, &key, index.max(0) as usize, x, y));
+    });
+    ui.on_menu_action(|action| {
+        with_app(|app, ui| menu::action(app, ui, &action));
+    });
+    ui.on_picker_pick(|index| {
+        with_app(|app, ui| menu::pick(app, ui, index.max(0) as usize));
+    });
+    ui.on_picker_create(|title| {
+        with_app(|app, ui| menu::create(app, ui, &title));
+    });
     ui.on_lyrics_shown(|open| {
         with_app(|app, ui| lyrics_view::shown(app, ui, open));
     });
@@ -1144,6 +1164,14 @@ fn run_demo(ui: &AppWindow, query: String) {
         {
             started = true;
             ui.invoke_play_list("search".into(), 0);
+            // Test hook: ECHO_MUSIC_MENU=1 opens the first result's menu, =picker the playlist window.
+            if let Ok(menu) = std::env::var("ECHO_MUSIC_MENU") {
+                ui.invoke_song_menu("search".into(), 0, 900.0, 160.0);
+                if menu == "picker" {
+                    ui.invoke_menu_action("playlist".into());
+                    ui.set_menu_open(false);
+                }
+            }
         }
     });
     // Leaked on purpose: lives for the whole run.

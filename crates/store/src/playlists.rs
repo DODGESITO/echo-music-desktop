@@ -81,6 +81,20 @@ impl Playlists {
         Ok(true)
     }
 
+    /// Removes a song from a playlist. Returns true if it was there.
+    pub fn remove_song(&mut self, playlist_id: &str, song_id: &str) -> io::Result<bool> {
+        let Some(playlist) = self.list.iter_mut().find(|p| p.id == playlist_id) else {
+            return Ok(false);
+        };
+        let before = playlist.saved_songs.len();
+        playlist.saved_songs.retain(|s| s.id != song_id);
+        if playlist.saved_songs.len() == before {
+            return Ok(false);
+        }
+        write_json(&self.path, &self.list)?;
+        Ok(true)
+    }
+
     /// Creates an empty local playlist at the top of the list and returns its id.
     pub fn create(&mut self, title: &str, author: &str) -> io::Result<String> {
         let id = format!("local_{}", crate::now_millis());

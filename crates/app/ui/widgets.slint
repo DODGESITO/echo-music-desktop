@@ -291,7 +291,10 @@ export component SongItem inherits Rectangle {
     in property <SongRow> song;
     in property <int> number;
     in property <bool> show-number: true;
+    in property <bool> has-menu: true;
     callback clicked;
+    // The "⋯" button: where to open the song menu (window coordinates).
+    callback menu(length, length);
     property <bool> current: root.song.video-id != "" && root.song.video-id == Player.now-id;
     height: 60px;
     border-radius: 10px;
@@ -359,6 +362,77 @@ export component SongItem inherits Rectangle {
             color: Theme.text-muted;
             font-size: 12px;
             vertical-alignment: center;
+        }
+        if root.has-menu: VerticalLayout {
+            alignment: center;
+            more := IconButton {
+                icon: Icons.more;
+                icon-size: 20px;
+                tint: Theme.text-muted;
+                clicked => {
+                    root.menu(self.absolute-position.x, self.absolute-position.y + self.height);
+                }
+            }
+        }
+    }
+}
+
+export struct MenuEntry {
+    label: string,
+    icon: string,
+    action: string,
+}
+
+// Floating list of actions, opened from a song's "⋯" button.
+export component SongMenu inherits Rectangle {
+    in property <[MenuEntry]> items;
+    in property <string> title;
+    callback picked(string);
+    width: 260px;
+    height: column.preferred-height;
+    border-radius: 12px;
+    background: Theme.surface-elevated;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000099;
+    TouchArea { }
+    column := VerticalLayout {
+        padding: 6px;
+        Text {
+            text: root.title;
+            color: Theme.text-secondary;
+            font-size: 12px;
+            overflow: elide;
+            height: 28px;
+            vertical-alignment: center;
+            x: 10px;
+            width: parent.width - 20px;
+        }
+        for item in root.items: Rectangle {
+            height: 38px;
+            border-radius: 8px;
+            background: t.has-hover ? #ffffff12 : transparent;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { d: item.icon; size: 18px; tint: Theme.text-secondary; }
+                }
+                Text {
+                    text: item.label;
+                    color: Theme.text;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+            t := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(item.action); }
+            }
         }
     }
 }
