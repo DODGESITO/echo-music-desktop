@@ -22,6 +22,7 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sys-locale = "0.3"
 serde_json.workspace = true
+lyrics.workspace = true
 # DevTools socket of the local sign-in browser window (plain ws:// on 127.0.0.1, no TLS).
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 

@@ -1256,6 +1256,7 @@ dependencies = [
  "audio",
  "image",
  "log",
+ "lyrics",
  "serde_json",
  "slint",
  "slint-build",
@@ -2775,6 +2776,19 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
+]
+
+[[package]]
+name = "lyrics"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "base64",
+ "log",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "ureq",
+ "ytmusic",
 ]
 
 [[package]]

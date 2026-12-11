@@ -1,0 +1,203 @@
+// Lyrics drawer: the current line is highlighted and kept in view; clicking a synced line seeks.
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { IconButton } from "widgets.slint";
+
+export struct LyricRow {
+    text: string,
+    // Translation or romanization shown under the line ("" when off).
+    sub: string,
+    time-ms: int,
+    background: bool,
+    // Second singer in a duet: aligned to the right.
+    second-voice: bool,
+}
+
+component LyricLineView inherits Rectangle {
+    in property <LyricRow> line;
+    in property <bool> current;
+    in property <bool> past;
+    in property <bool> synced;
+    callback clicked;
+    property <color> fg: !root.synced ? Theme.text : root.current ? Theme.text : root.past ? Theme.text-secondary : Theme.text-muted;
+    background: touch.has-hover && root.synced ? #ffffff0a : transparent;
+    border-radius: 8px;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 2px;
+        Text {
+            text: root.line.text;
+            color: root.fg;
+            font-size: root.line.background ? 15px : 21px;
+            font-weight: root.line.background ? 500 : 700;
+            font-italic: root.line.background;
+            wrap: word-wrap;
+            horizontal-alignment: root.line.second-voice ? right : left;
+            animate color { duration: 200ms; }
+        }
+        if root.line.sub != "": Text {
+            text: root.line.sub;
+            color: root.current || !root.synced ? Theme.text-secondary : Theme.text-muted;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: root.line.second-voice ? right : left;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.synced;
+        mouse-cursor: root.synced ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Small text toggle ("Aa" for romanization).
+component TextToggle inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: t.has-hover ? #ffffff14 : transparent;
+    Text {
+        text: root.label;
+        color: root.active ? Theme.accent : t.has-hover ? Theme.text : Theme.text-secondary;
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component LyricsPanel inherits Rectangle {
+    in property <[LyricRow]> lines;
+    in property <int> current: -1;
+    in property <bool> synced;
+    // "Buscando letras…", "No hay letras…" or "" when lines are shown.
+    in property <string> status;
+    in property <string> provider;
+    in property <[string]> providers;
+    in property <bool> can-translate;
+    in property <bool> translate-on;
+    in property <bool> romanize-on;
+    in property <bool> can-romanize;
+    callback seek-to(int);
+    callback pick-provider(int);
+    callback toggle-translate;
+    callback toggle-romanize;
+    callback close;
+
+    property <bool> picking;
+
+    background: Theme.surface;
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.border;
+    }
+    TouchArea { }
+    VerticalLayout {
+        padding: 16px;
+        padding-right: 8px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 4px;
+            padding-right: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: "Letra";
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                if root.provider != "": Text {
+                    text: "Fuente: " + root.provider;
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                }
+            }
+            if root.can-romanize: TextToggle {
+                label: "Aa";
+                active: root.romanize-on;
+                clicked => { root.toggle-romanize(); }
+            }
+            if root.can-translate: IconButton {
+                icon: Icons.translate;
+                active: root.translate-on;
+                clicked => { root.toggle-translate(); }
+            }
+            IconButton {
+                icon: Icons.more;
+                active: root.picking;
+                clicked => { root.picking = !root.picking; }
+            }
+            IconButton {
+                icon: Icons.close;
+                clicked => { root.close(); }
+            }
+        }
+        if root.picking: VerticalLayout {
+            spacing: 2px;
+            padding-right: 8px;
+            Text {
+                text: "Buscar la letra en:";
+                color: Theme.text-secondary;
+                font-size: 12px;
+            }
+            for name[i] in root.providers: Rectangle {
+                height: 32px;
+                border-radius: 8px;
+                background: pick.has-hover ? #ffffff10 : transparent;
+                Text {
+                    x: 10px;
+                    text: name;
+                    color: name == root.provider ? Theme.accent : Theme.text;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+                pick := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.picking = false;
+                        root.pick-provider(i);
+                    }
+                }
+            }
+        }
+        if root.status != "": Text {
+            text: root.status;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+        flick := ScrollView {
+            vertical-stretch: 1;
+            animate viewport-y { duration: 350ms; easing: ease-out; }
+            VerticalLayout {
+                width: flick.visible-width;
+                padding-right: 8px;
+                padding-bottom: flick.visible-height / 2;
+                for line[i] in root.lines: LyricLineView {
+                    line: line;
+                    synced: root.synced;
+                    current: i == root.current;
+                    past: i < root.current;
+                    clicked => { root.seek-to(line.time-ms); }
+                    changed current => {
+                        if (self.current) {
+                            flick.viewport-y = min(0px, max(-(self.y - flick.visible-height / 3), flick.visible-height - flick.viewport-height));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

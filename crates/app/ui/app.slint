@@ -1,5 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
+import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
@@ -118,6 +119,7 @@ component PlayerBar inherits Rectangle {
     // 0 off, 1 all, 2 one
     in property <int> repeat;
     in property <bool> queue-open;
+    in property <bool> lyrics-open;
     in-out property <float> volume;
     callback toggle-play;
     callback previous;
@@ -128,6 +130,7 @@ component PlayerBar inherits Rectangle {
     callback toggle-shuffle;
     callback cycle-repeat;
     callback toggle-queue;
+    callback toggle-lyrics;
     height: 88px;
     background: Theme.surface;
     Rectangle {
@@ -270,6 +273,16 @@ component PlayerBar inherits Rectangle {
             width: 30%;
             alignment: end;
             spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.lyrics;
+                    icon-size: 20px;
+                    enabled: root.has-song;
+                    active: root.lyrics-open;
+                    clicked => { root.toggle-lyrics(); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 IconButton {
@@ -492,6 +505,24 @@ export component AppWindow inherits Window {
     in property <bool> shuffle;
     in property <int> repeat: 1;
     in-out property <bool> queue-open;
+
+    // Lyrics drawer
+    in-out property <bool> lyrics-open;
+    in property <[LyricRow]> lyric-lines;
+    in property <int> lyric-current: -1;
+    in property <bool> lyric-synced;
+    in property <string> lyric-status;
+    in property <string> lyric-provider;
+    in property <[string]> lyric-providers;
+    in property <bool> lyric-can-translate;
+    in property <bool> lyric-translate-on;
+    in property <bool> lyric-can-romanize;
+    in property <bool> lyric-romanize-on;
+    callback lyrics-shown(bool);
+    callback lyric-seek(int);
+    callback lyric-pick-provider(int);
+    callback lyric-toggle-translate;
+    callback lyric-toggle-romanize;
     in-out property <float> volume: 0.8;
     in property <string> toast;
 
@@ -806,6 +837,28 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                    if root.lyrics-open: LyricsPanel {
+                        x: parent.width - self.width;
+                        width: min(440px, parent.width * 0.6);
+                        lines: root.lyric-lines;
+                        current: root.lyric-current;
+                        synced: root.lyric-synced;
+                        status: root.lyric-status;
+                        provider: root.lyric-provider;
+                        providers: root.lyric-providers;
+                        can-translate: root.lyric-can-translate;
+                        translate-on: root.lyric-translate-on;
+                        can-romanize: root.lyric-can-romanize;
+                        romanize-on: root.lyric-romanize-on;
+                        seek-to(ms) => { root.lyric-seek(ms); }
+                        pick-provider(i) => { root.lyric-pick-provider(i); }
+                        toggle-translate => { root.lyric-toggle-translate(); }
+                        toggle-romanize => { root.lyric-toggle-romanize(); }
+                        close => {
+                            root.lyrics-open = false;
+                            root.lyrics-shown(false);
+                        }
+                    }
                     if root.toast != "": Rectangle {
                         y: parent.height - self.height - 16px;
                         x: (parent.width - self.width) / 2;
@@ -842,6 +895,7 @@ export component AppWindow inherits Window {
             shuffle: root.shuffle;
             repeat: root.repeat;
             queue-open: root.queue-open;
+            lyrics-open: root.lyrics-open;
             volume <=> root.volume;
             toggle-play => { root.toggle-play(); }
             previous => { root.previous(); }
@@ -851,7 +905,20 @@ export component AppWindow inherits Window {
             toggle-like => { root.toggle-like(); }
             toggle-shuffle => { root.toggle-shuffle(); }
             cycle-repeat => { root.cycle-repeat(); }
-            toggle-queue => { root.queue-open = !root.queue-open; }
+            toggle-queue => {
+                root.queue-open = !root.queue-open;
+                if (root.queue-open && root.lyrics-open) {
+                    root.lyrics-open = false;
+                    root.lyrics-shown(false);
+                }
+            }
+            toggle-lyrics => {
+                root.lyrics-open = !root.lyrics-open;
+                if (root.lyrics-open) {
+                    root.queue-open = false;
+                }
+                root.lyrics-shown(root.lyrics-open);
+            }
             format-time(v) => { return root.format-time(v); }
         }
     }

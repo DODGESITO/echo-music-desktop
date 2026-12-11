@@ -4,6 +4,7 @@
 mod account;
 mod art;
 mod login;
+mod lyrics_view;
 mod queue;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
@@ -96,6 +97,9 @@ struct App {
     /// Browser sign-in window in progress.
     login: Option<login::Login>,
     syncing: bool,
+
+    lyrics_client: Arc<lyrics::LyricsClient>,
+    lyrics: lyrics_view::LyricsState,
 }
 
 thread_local! {
@@ -181,6 +185,8 @@ fn main() {
             account: None,
             login: None,
             syncing: false,
+            lyrics_client: lyrics::LyricsClient::new(yt.clone()),
+            lyrics: Default::default(),
         })
     });
 
@@ -188,6 +194,7 @@ fn main() {
     with_app(|app, ui| {
         restore_session(app, ui);
         account::init(app, ui);
+        lyrics_view::init(ui);
         load_home(app, ui);
     });
     let _status_timer = start_status_timer(&ui);
@@ -195,6 +202,11 @@ fn main() {
     // Test hook: ECHO_MUSIC_DEMO="query" searches and plays the first result on start.
     if let Ok(query) = std::env::var("ECHO_MUSIC_DEMO") {
         run_demo(&ui, query);
+    }
+    // Test hook: ECHO_MUSIC_LYRICS=1 opens the lyrics drawer on start.
+    if std::env::var_os("ECHO_MUSIC_LYRICS").is_some() {
+        ui.set_lyrics_open(true);
+        with_app(|app, ui| lyrics_view::shown(app, ui, true));
     }
     // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
     // page:settings, page:library/N) opens that page on start.
@@ -219,6 +231,15 @@ fn main() {
 }
 
 fn wire_callbacks(ui: &AppWindow) {
+    ui.on_lyrics_shown(|open| {
+        with_app(|app, ui| lyrics_view::shown(app, ui, open));
+    });
+    ui.on_lyric_seek(|ms| {
+        with_app(|app, _| lyrics_view::seek(app, ms));
+    });
+    ui.on_lyric_pick_provider(|i| {
+        with_app(|app, ui| lyrics_view::pick_provider(app, ui, i));
+    });
     ui.on_login_browser(|| {
         with_app(account::login_browser);
     });
@@ -770,7 +791,7 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
         return;
     };
     app.resume = None;
-    show_now(app, ui, &song);
+    now_changed(app, ui, &song);
     ui.set_progress(0.0);
     ui.set_position_text(format_time(resume.unwrap_or_default()).into());
 
@@ -849,6 +870,12 @@ fn show_now(app: &App, ui: &AppWindow, song: &Song) {
     ui.global::<Player>()
         .set_now_id(song.video_id.as_str().into());
     update_controls(app, ui);
+}
+
+/// [`show_now`] for a song that just started: also refreshes the lyrics drawer.
+fn now_changed(app: &mut App, ui: &AppWindow, song: &Song) {
+    show_now(app, ui, song);
+    lyrics_view::song_changed(app, ui);
 }
 
 fn update_controls(app: &App, ui: &AppWindow) {
@@ -987,7 +1014,7 @@ fn restore_session(app: &mut App, ui: &AppWindow) {
     let position = Duration::from_millis(session.position_ms.max(0) as u64);
     app.resume = Some(position);
     show_queue(app, ui);
-    show_now(app, ui, &song);
+    now_changed(app, ui, &song);
     ui.set_position_text(format_time(position).into());
     if let Some(duration) = song.duration.filter(|d| !d.is_zero()) {
         ui.set_progress((position.as_secs_f32() / duration.as_secs_f32()).min(1.0));
@@ -1067,6 +1094,7 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
         position.as_secs_f32() / duration.as_secs_f32()
     });
     ui.set_position_text(format_time(position).into());
+    lyrics_view::follow(app, ui, status.position);
     if !duration.is_zero() {
         ui.set_duration_text(format_time(duration).into());
     }

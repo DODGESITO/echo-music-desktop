@@ -118,6 +118,23 @@ impl YtMusic {
         Ok(page)
     }
 
+    /// Plain lyrics YouTube Music shows in its "Lyrics" tab, if the song has them.
+    pub fn lyrics_text(&self, video_id: &str) -> Result<Option<String>, Error> {
+        let next = self.next_raw(Some(video_id), None, None)?;
+        let endpoint = &next["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
+            ["watchNextTabbedResultsRenderer"]["tabs"][1]["tabRenderer"]["endpoint"]["browseEndpoint"];
+        let Some(browse_id) = endpoint["browseId"].as_str() else {
+            return Ok(None);
+        };
+        let response = self.browse_raw(browse_id, endpoint["params"].as_str())?;
+        let mut shelves = Vec::new();
+        collect_renderers(&response, "musicDescriptionShelfRenderer", &mut shelves);
+        Ok(shelves
+            .first()
+            .map(|s| crate::models::runs_text(&s["description"]))
+            .filter(|t| !t.trim().is_empty()))
+    }
+
     pub fn artist(&self, browse_id: &str) -> Result<Page, Error> {
         let mut page = parse_page(&self.browse_raw(browse_id, None)?);
         for song in &mut page.songs {
