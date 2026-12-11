@@ -194,7 +194,7 @@ fn main() {
     with_app(|app, ui| {
         restore_session(app, ui);
         account::init(app, ui);
-        lyrics_view::init(ui);
+        lyrics_view::init(app, ui);
         load_home(app, ui);
     });
     let _status_timer = start_status_timer(&ui);
@@ -239,6 +239,23 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_lyric_pick_provider(|i| {
         with_app(|app, ui| lyrics_view::pick_provider(app, ui, i));
+    });
+    ui.on_lyric_toggle_translate(|| {
+        with_app(lyrics_view::toggle_translate);
+    });
+    ui.on_lyric_toggle_romanize(|| {
+        with_app(lyrics_view::toggle_romanize);
+    });
+    ui.on_lyrics_options_changed(|| {
+        with_app(lyrics_view::options_changed);
+    });
+    ui.on_save_translation(|service, language, model, key| {
+        with_app(|app, ui| {
+            lyrics_view::save_translation(app, ui, service, &language, &model, &key)
+        });
+    });
+    ui.on_clear_translation_key(|| {
+        with_app(lyrics_view::clear_translation_key);
     });
     ui.on_login_browser(|| {
         with_app(account::login_browser);

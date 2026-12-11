@@ -40,6 +40,19 @@ impl RepeatMode {
     }
 }
 
+/// Lyrics translation service chosen in Ajustes (the user's own API key).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TranslationSettings {
+    /// OPENROUTER, DEEPL or MISTRAL.
+    pub provider: String,
+    /// Target language code, for example "es" or "pt-BR".
+    pub language: String,
+    pub model: String,
+    pub base_url: String,
+    /// Plain key in memory; stored encrypted (DPAPI) in the file.
+    pub api_key: String,
+}
+
 pub struct Preferences {
     path: PathBuf,
     values: Map<String, Value>,
@@ -114,6 +127,68 @@ impl Preferences {
             .insert("repeatMode".into(), Value::from(mode.as_str()));
     }
 
+    fn str_or(&self, key: &str, default: &str) -> String {
+        self.values
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or(default)
+            .to_string()
+    }
+
+    /// Latin-letters line under Japanese, Korean, Chinese, Cyrillic… lyrics.
+    pub fn lyrics_romanize(&self) -> bool {
+        self.bool_or("lyricsRomanize", true)
+    }
+
+    pub fn set_lyrics_romanize(&mut self, on: bool) {
+        self.values.insert("lyricsRomanize".into(), Value::from(on));
+    }
+
+    /// Translate lyrics as soon as they load.
+    pub fn lyrics_auto_translate(&self) -> bool {
+        self.bool_or("lyricsAutoTranslate", false)
+    }
+
+    pub fn set_lyrics_auto_translate(&mut self, on: bool) {
+        self.values
+            .insert("lyricsAutoTranslate".into(), Value::from(on));
+    }
+
+    pub fn translation(&self) -> TranslationSettings {
+        let stored = self.str_or("translationApiKey", "");
+        let api_key = if crate::secret::is_protected(&stored) {
+            crate::secret::unprotect(&stored).unwrap_or_default()
+        } else {
+            stored
+        };
+        TranslationSettings {
+            provider: self.str_or("translationProvider", "OPENROUTER"),
+            language: self.str_or("translationLanguage", "es"),
+            model: self.str_or("translationModel", ""),
+            base_url: self.str_or("translationBaseUrl", ""),
+            api_key,
+        }
+    }
+
+    pub fn set_translation(&mut self, t: &TranslationSettings) -> Result<(), String> {
+        let key = t.api_key.trim();
+        let stored = if key.is_empty() {
+            String::new()
+        } else {
+            crate::secret::protect(key)?
+        };
+        for (name, value) in [
+            ("translationProvider", t.provider.as_str()),
+            ("translationLanguage", t.language.trim()),
+            ("translationModel", t.model.trim()),
+            ("translationBaseUrl", t.base_url.trim()),
+            ("translationApiKey", stored.as_str()),
+        ] {
+            self.values.insert(name.into(), Value::from(value));
+        }
+        Ok(())
+    }
+
     pub fn save(&self) -> io::Result<()> {
         write_json(&self.path, &self.values)
     }
@@ -156,5 +231,23 @@ mod tests {
         assert_eq!(p.volume(), 0.8);
         assert_eq!(p.repeat_mode(), RepeatMode::All);
         assert_eq!(RepeatMode::Off.next(), RepeatMode::All);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn translation_key_is_stored_encrypted() {
+        let dir = temp_dir("translation");
+        let mut p = Preferences::load(&dir).unwrap();
+        let t = TranslationSettings {
+            provider: "DEEPL".into(),
+            language: "en".into(),
+            api_key: "test-key:fx".into(),
+            ..Default::default()
+        };
+        p.set_translation(&t).unwrap();
+        p.save().unwrap();
+        let raw = std::fs::read_to_string(dir.join("preferences.json")).unwrap();
+        assert!(!raw.contains("test-key"));
+        assert_eq!(Preferences::load(&dir).unwrap().translation(), t);
     }
 }

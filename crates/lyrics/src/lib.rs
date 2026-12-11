@@ -6,6 +6,8 @@ mod clean;
 mod model;
 mod parse;
 mod providers;
+pub mod romanize;
+pub mod translate;
 mod ttml;
 
 pub use model::{LyricLine, LyricWord, Lyrics, Provider, Request};

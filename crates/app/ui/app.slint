@@ -540,6 +540,19 @@ export component AppWindow inherits Window {
     callback logout;
     callback sync-now;
 
+    // Lyrics options (Ajustes)
+    in-out property <bool> lyrics-romanize;
+    in-out property <bool> lyrics-auto-translate;
+    in property <[string]> tr-services;
+    in-out property <int> tr-service;
+    in-out property <string> tr-language;
+    in-out property <string> tr-model;
+    in property <bool> tr-has-key;
+    in property <string> tr-status;
+    callback lyrics-options-changed;
+    callback save-translation(int, string, string, string);
+    callback clear-translation-key;
+
     callback search(string);
     // Plays song `index` of the list named `key` ("search", "detail", "library", "queue",
     // "home/3", "explore/1", "detail/0").
@@ -794,6 +807,17 @@ export component AppWindow inherits Window {
                         login-cookie(c) => { root.login-cookie(c); }
                         logout => { root.logout(); }
                         sync-now => { root.sync-now(); }
+                        lyrics-romanize <=> root.lyrics-romanize;
+                        lyrics-auto-translate <=> root.lyrics-auto-translate;
+                        tr-services: root.tr-services;
+                        tr-service <=> root.tr-service;
+                        tr-language <=> root.tr-language;
+                        tr-model <=> root.tr-model;
+                        tr-has-key: root.tr-has-key;
+                        tr-status: root.tr-status;
+                        lyrics-options-changed => { root.lyrics-options-changed(); }
+                        save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
+                        clear-translation-key => { root.clear-translation-key(); }
                     }
                     // Queue drawer
                     if root.queue-open: Rectangle {

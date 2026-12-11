@@ -19,7 +19,7 @@ pub use account::{Account, clear_account, load_account, save_account};
 pub use files::data_dir;
 pub use library::{Library, SavedSong};
 pub use playlists::{Playlists, UserPlaylist};
-pub use preferences::{Preferences, RepeatMode};
+pub use preferences::{Preferences, RepeatMode, TranslationSettings};
 pub use session::{PlaybackSession, SessionArtist, SessionSong, load_session, save_session};
 
 /// Milliseconds since 1970, as the Kotlin app stores times.

@@ -2,7 +2,8 @@
 //! playback position. Port of the Kotlin lyrics panel.
 
 use crate::{App, AppWindow, LyricRow, later, show_toast};
-use lyrics::{Lyrics, Provider, Request};
+use lyrics::translate::{self, Service};
+use lyrics::{Lyrics, Provider, Request, romanize};
 use slint::{ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 use std::thread;
@@ -18,11 +19,94 @@ pub struct LyricsState {
     current: i32,
     /// Bumped on every new search, so late answers for another song are ignored.
     token: u64,
+    /// Latin-letter line per lyrics line (empty until computed).
+    romanized: Vec<Option<String>>,
+    translated: Vec<Option<String>>,
+    translate_on: bool,
+    translating: bool,
 }
 
-pub fn init(ui: &AppWindow) {
+pub fn init(app: &App, ui: &AppWindow) {
     let names: Vec<SharedString> = Provider::ALL.iter().map(|p| p.name().into()).collect();
     ui.set_lyric_providers(ModelRc::new(VecModel::from(names)));
+    let services: Vec<SharedString> = Service::ALL.iter().map(|s| s.name().into()).collect();
+    ui.set_tr_services(ModelRc::new(VecModel::from(services)));
+    show_settings(app, ui);
+}
+
+fn show_settings(app: &App, ui: &AppWindow) {
+    let t = app.prefs.translation();
+    ui.set_lyrics_romanize(app.prefs.lyrics_romanize());
+    ui.set_lyrics_auto_translate(app.prefs.lyrics_auto_translate());
+    let service = Service::from_id(&t.provider);
+    ui.set_tr_service(Service::ALL.iter().position(|s| *s == service).unwrap_or(0) as i32);
+    ui.set_tr_language(t.language.into());
+    ui.set_tr_model(t.model.into());
+    ui.set_tr_has_key(!t.api_key.is_empty());
+    ui.set_lyric_romanize_on(app.prefs.lyrics_romanize());
+}
+
+/// The two switches in Ajustes changed.
+pub fn options_changed(app: &mut App, ui: &AppWindow) {
+    let romanize_on = ui.get_lyrics_romanize();
+    app.prefs.set_lyrics_romanize(romanize_on);
+    app.prefs
+        .set_lyrics_auto_translate(ui.get_lyrics_auto_translate());
+    app.prefs_dirty = true;
+    set_romanize(app, ui, romanize_on);
+}
+
+pub fn save_translation(
+    app: &mut App,
+    ui: &AppWindow,
+    service: i32,
+    language: &str,
+    model: &str,
+    key: &str,
+) {
+    let mut t = app.prefs.translation();
+    t.provider = Service::ALL
+        .get(service as usize)
+        .copied()
+        .unwrap_or(Service::OpenRouter)
+        .id()
+        .into();
+    t.language = if language.trim().is_empty() {
+        "es".into()
+    } else {
+        language.trim().into()
+    };
+    t.model = model.trim().into();
+    if !key.trim().is_empty() {
+        t.api_key = key.trim().into();
+    }
+    store_translation(app, ui, &t, "Guardado.");
+}
+
+pub fn clear_translation_key(app: &mut App, ui: &AppWindow) {
+    let mut t = app.prefs.translation();
+    t.api_key.clear();
+    store_translation(app, ui, &t, "Clave borrada.");
+}
+
+fn store_translation(app: &mut App, ui: &AppWindow, t: &store::TranslationSettings, done: &str) {
+    match app
+        .prefs
+        .set_translation(t)
+        .map_err(|e| e.to_string())
+        .and_then(|_| app.prefs.save().map_err(|e| e.to_string()))
+    {
+        Ok(()) => ui.set_tr_status(done.into()),
+        Err(e) => {
+            log::warn!("translation settings: {e}");
+            ui.set_tr_status("No se pudo guardar.".into());
+        }
+    }
+    // Translations made with the old settings no longer apply.
+    app.lyrics.translated.clear();
+    app.lyrics.translate_on = false;
+    show_settings(app, ui);
+    refresh_rows(app, ui);
 }
 
 fn request(song: &Song) -> Request {
@@ -79,6 +163,12 @@ fn load(app: &mut App, ui: &AppWindow) {
 fn clear(app: &mut App, ui: &AppWindow, status: &str) {
     app.lyrics.lyrics = None;
     app.lyrics.current = -1;
+    app.lyrics.romanized.clear();
+    app.lyrics.translated.clear();
+    app.lyrics.translating = false;
+    ui.set_lyric_can_romanize(false);
+    ui.set_lyric_can_translate(false);
+    ui.set_lyric_translate_on(false);
     ui.set_lyric_lines(ModelRc::default());
     ui.set_lyric_current(-1);
     ui.set_lyric_synced(false);
@@ -87,18 +177,6 @@ fn clear(app: &mut App, ui: &AppWindow, status: &str) {
 }
 
 fn show(app: &mut App, ui: &AppWindow, lyrics: Lyrics) {
-    let rows: Vec<LyricRow> = lyrics
-        .lines
-        .iter()
-        .map(|l| LyricRow {
-            text: l.text.as_str().into(),
-            sub: SharedString::default(),
-            time_ms: l.time_ms.clamp(-1, i32::MAX as i64) as i32,
-            background: l.background,
-            second_voice: l.agent.as_deref().is_some_and(|a| a == "v2"),
-        })
-        .collect();
-    ui.set_lyric_lines(ModelRc::from(Rc::new(VecModel::from(rows))));
     ui.set_lyric_synced(lyrics.synced);
     ui.set_lyric_provider(lyrics.provider.name().into());
     ui.set_lyric_status(
@@ -109,10 +187,167 @@ fn show(app: &mut App, ui: &AppWindow, lyrics: Lyrics) {
         }
         .into(),
     );
+    let texts = line_texts(&lyrics);
+    app.lyrics.romanized.clear();
+    app.lyrics.translated.clear();
+    app.lyrics.translating = false;
+    app.lyrics.translate_on = false;
+    ui.set_lyric_can_romanize(romanize::needed(&texts));
+    ui.set_lyric_can_translate(true);
+    ui.set_lyric_translate_on(false);
     app.lyrics.current = -1;
     ui.set_lyric_current(-1);
     app.lyrics.lyrics = Some(lyrics);
+    refresh_rows(app, ui);
     follow(app, ui, app.engine.status().position);
+    if app.prefs.lyrics_romanize() {
+        start_romanize(app, ui);
+    }
+    if app.prefs.lyrics_auto_translate() && !app.prefs.translation().api_key.is_empty() {
+        toggle_translate(app, ui);
+    }
+}
+
+fn line_texts(lyrics: &Lyrics) -> Vec<String> {
+    lyrics.lines.iter().map(|l| l.text.clone()).collect()
+}
+
+/// Rebuilds the drawer rows with the romanized and translated lines that are on.
+fn refresh_rows(app: &App, ui: &AppWindow) {
+    let Some(lyrics) = &app.lyrics.lyrics else {
+        return;
+    };
+    let romanize_on = ui.get_lyric_romanize_on();
+    let sub = |list: &[Option<String>], i: usize, on: bool| -> SharedString {
+        if on {
+            list.get(i).cloned().flatten().unwrap_or_default().into()
+        } else {
+            SharedString::default()
+        }
+    };
+    let rows: Vec<LyricRow> = lyrics
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| LyricRow {
+            text: l.text.as_str().into(),
+            sub: sub(&app.lyrics.romanized, i, romanize_on),
+            translation: sub(&app.lyrics.translated, i, app.lyrics.translate_on),
+            time_ms: l.time_ms.clamp(-1, i32::MAX as i64) as i32,
+            background: l.background,
+            second_voice: l.agent.as_deref().is_some_and(|a| a == "v2"),
+        })
+        .collect();
+    ui.set_lyric_lines(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+fn start_romanize(app: &mut App, ui: &AppWindow) {
+    let Some(lyrics) = &app.lyrics.lyrics else {
+        return;
+    };
+    let texts = line_texts(lyrics);
+    if !app.lyrics.romanized.is_empty() || !romanize::needed(&texts) {
+        return;
+    }
+    let token = app.lyrics.token;
+    let _ = ui;
+    thread::spawn(move || {
+        let romanized = romanize::romanize(&texts);
+        later(move |app, ui| {
+            if app.lyrics.token == token {
+                app.lyrics.romanized = romanized;
+                refresh_rows(app, ui);
+            }
+        });
+    });
+}
+
+fn set_romanize(app: &mut App, ui: &AppWindow, on: bool) {
+    ui.set_lyric_romanize_on(on);
+    if on {
+        start_romanize(app, ui);
+    }
+    refresh_rows(app, ui);
+}
+
+/// "Aa" in the drawer: shows or hides the Latin-letter lines (and remembers it).
+pub fn toggle_romanize(app: &mut App, ui: &AppWindow) {
+    let on = !ui.get_lyric_romanize_on();
+    app.prefs.set_lyrics_romanize(on);
+    app.prefs_dirty = true;
+    ui.set_lyrics_romanize(on);
+    set_romanize(app, ui, on);
+}
+
+/// Translate button in the drawer.
+pub fn toggle_translate(app: &mut App, ui: &AppWindow) {
+    if app.lyrics.translate_on {
+        app.lyrics.translate_on = false;
+        ui.set_lyric_translate_on(false);
+        refresh_rows(app, ui);
+        return;
+    }
+    let settings = app.prefs.translation();
+    if settings.api_key.is_empty() {
+        show_toast(
+            ui,
+            "Para traducir, agrega tu clave de traducción en Ajustes → Letras.".into(),
+        );
+        return;
+    }
+    app.lyrics.translate_on = true;
+    ui.set_lyric_translate_on(true);
+    if !app.lyrics.translated.is_empty() {
+        refresh_rows(app, ui);
+        return;
+    }
+    let Some(lyrics) = &app.lyrics.lyrics else {
+        return;
+    };
+    if app.lyrics.translating {
+        return;
+    }
+    app.lyrics.translating = true;
+    let texts = line_texts(lyrics);
+    let token = app.lyrics.token;
+    ui.set_lyric_status("Traduciendo…".into());
+    thread::spawn(move || {
+        let service = Service::from_id(&settings.provider);
+        let result = translate::translate(
+            &texts,
+            &translate::Settings {
+                service,
+                api_key: &settings.api_key,
+                language: &settings.language,
+                model: &settings.model,
+                base_url: &settings.base_url,
+            },
+        );
+        later(move |app, ui| {
+            if app.lyrics.token != token {
+                return;
+            }
+            app.lyrics.translating = false;
+            let synced = app.lyrics.lyrics.as_ref().is_some_and(|l| l.synced);
+            ui.set_lyric_status(
+                if synced {
+                    ""
+                } else {
+                    "Esta letra no va sincronizada con la canción."
+                }
+                .into(),
+            );
+            match result {
+                Ok(lines) => app.lyrics.translated = lines,
+                Err(message) => {
+                    app.lyrics.translate_on = false;
+                    ui.set_lyric_translate_on(false);
+                    show_toast(ui, message);
+                }
+            }
+            refresh_rows(app, ui);
+        });
+    });
 }
 
 /// Highlights the line sung at `position` (called from the status timer).

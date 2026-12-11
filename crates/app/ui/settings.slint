@@ -1,5 +1,5 @@
 // Ajustes: YouTube Music account (sign in, sync, sign out).
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, Switch, LineEdit } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, PillButton, Artwork } from "widgets.slint";
 
@@ -43,6 +43,20 @@ export component SettingsPage inherits ScrollView {
     callback login-cookie(string);
     callback logout;
     callback sync-now;
+
+    // Lyrics
+    in-out property <bool> lyrics-romanize;
+    in-out property <bool> lyrics-auto-translate;
+    in property <[string]> tr-services;
+    in-out property <int> tr-service;
+    in-out property <string> tr-language;
+    in-out property <string> tr-model;
+    in property <bool> tr-has-key;
+    in property <string> tr-status;
+    callback lyrics-options-changed;
+    // Service, language, model and a new key ("" keeps the saved one).
+    callback save-translation(int, string, string, string);
+    callback clear-translation-key;
 
     property <bool> show-cookie;
     property <bool> confirm-logout;
@@ -207,6 +221,107 @@ export component SettingsPage inherits ScrollView {
             }
             if root.account-status != "": Note {
                 text: root.account-status;
+                color: Theme.text-muted;
+            }
+        }
+        Section {
+            title: "LETRAS";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Mostrar en letras latinas"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Agrega una línea en letras latinas bajo las letras en japonés, coreano, chino, cirílico, hindi o punyabí."; }
+                }
+                Switch {
+                    checked <=> root.lyrics-romanize;
+                    toggled => { root.lyrics-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Traducir automáticamente"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Traduce cada letra al abrirla. Necesita una clave del servicio de traducción."; }
+                }
+                Switch {
+                    checked <=> root.lyrics-auto-translate;
+                    toggled => { root.lyrics-options-changed(); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            Text { text: "Servicio de traducción"; color: Theme.text; font-size: 14px; }
+            Note {
+                text: "Usa tu propia clave. OpenRouter tiene modelos gratis; DeepL tiene un plan gratis (claves que terminan en :fx). La clave se guarda cifrada en esta PC.";
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for name[i] in root.tr-services: PillButton {
+                    text: name;
+                    icon: "";
+                    primary: i == root.tr-service;
+                    clicked => { root.tr-service = i; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    spacing: 4px;
+                    width: 120px;
+                    Text { text: "Idioma (código)"; color: Theme.text-secondary; font-size: 12px; }
+                    language := LineEdit {
+                        width: 120px;
+                        text <=> root.tr-language;
+                        placeholder-text: "es";
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    Text { text: "Modelo (opcional)"; color: Theme.text-secondary; font-size: 12px; }
+                    LineEdit {
+                        text <=> root.tr-model;
+                        enabled: root.tr-service != 1;
+                        placeholder-text: root.tr-service == 2 ? "mistral-small-latest" : "openrouter/free";
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: root.tr-has-key ? "Clave (ya hay una guardada; déjalo vacío para mantenerla)" : "Clave";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                }
+                key := LineEdit {
+                    input-type: InputType.password;
+                    placeholder-text: root.tr-has-key ? "••••••••" : "Pega aquí tu clave";
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                PillButton {
+                    text: "Guardar";
+                    icon: Icons.play;
+                    primary: true;
+                    clicked => {
+                        root.save-translation(root.tr-service, root.tr-language, root.tr-model, key.text);
+                        key.text = "";
+                    }
+                }
+                if root.tr-has-key: PillButton {
+                    text: "Borrar clave";
+                    icon: Icons.close;
+                    clicked => { root.clear-translation-key(); }
+                }
+            }
+            if root.tr-status != "": Note {
+                text: root.tr-status;
                 color: Theme.text-muted;
             }
         }

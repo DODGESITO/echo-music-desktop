@@ -5,8 +5,10 @@ import { IconButton } from "widgets.slint";
 
 export struct LyricRow {
     text: string,
-    // Translation or romanization shown under the line ("" when off).
+    // Latin-letter version shown under the line ("" when off or not needed).
     sub: string,
+    // Translation shown under the line ("" when off).
+    translation: string,
     time-ms: int,
     background: bool,
     // Second singer in a duet: aligned to the right.
@@ -42,6 +44,14 @@ component LyricLineView inherits Rectangle {
             text: root.line.sub;
             color: root.current || !root.synced ? Theme.text-secondary : Theme.text-muted;
             font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: root.line.second-voice ? right : left;
+        }
+        if root.line.translation != "": Text {
+            text: root.line.translation;
+            color: root.current || !root.synced ? Theme.accent.with-alpha(0.9) : Theme.text-muted;
+            font-size: 14px;
+            font-italic: true;
             wrap: word-wrap;
             horizontal-alignment: root.line.second-voice ? right : left;
         }

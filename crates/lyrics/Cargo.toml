@@ -14,3 +14,7 @@ base64.workspace = true
 log.workspace = true
 # Already linked into the app through Slint's SVG support.
 roxmltree = "0.21"
+# Japanese readings for romanization (IPADIC dictionary built into the program).
+# Chinese readings (plain letters, like TinyPinyin in the Kotlin app).
+pinyin = { version = "0.11", default-features = false, features = ["plain"] }
+lindera = { version = "7.4", default-features = false, features = ["embed-ipadic"] }
