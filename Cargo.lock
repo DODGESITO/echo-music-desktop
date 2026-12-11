@@ -1214,6 +1214,7 @@ dependencies = [
  "log",
  "slint",
  "slint-build",
+ "store",
  "sys-locale",
  "ureq",
  "ytmusic",

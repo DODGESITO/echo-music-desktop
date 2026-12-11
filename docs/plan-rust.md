@@ -1,6 +1,6 @@
 # Plan de trabajo: Echo Music para PC en Rust + Slint
 
-Estado: **aprobado el 2026-12-10**. Fases 0 y 1 terminadas el mismo día (ver "Avance").
+Estado: **aprobado el 2026-12-10**. Fases 0, 1 y 2 terminadas el mismo día (ver "Avance").
 
 ## Objetivo
 
@@ -103,6 +103,15 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 - Mediciones en esta PC, reproduciendo: **~48 MB de RAM** (22 MB privados), **0,3 % de CPU**, programa de **~15 MB**.
 - Decisión: se dibuja por software en vez de OpenGL, porque OpenGL subía la memoria en reposo de 37 a 92 MB.
 - Pendiente para la Fase 2: la cola es la lista de resultados; aún no hay aleatorio, repetir ni radio.
+
+### Fase 2 (2026-12-10)
+- Inicio, Explorar (con estados de ánimo y géneros), páginas de categoría, álbum, artista y playlist, con botón para volver atrás.
+- Biblioteca con Favoritos, Historial y Playlists, leídos de los mismos `library.json` y `playlists.json` de la versión Kotlin. Se conservan los campos que esta versión no conoce, cada guardado pasa por un archivo temporal y un archivo dañado se aparta en vez de sobrescribirse.
+- Cola completa: aleatorio (la canción actual sigue primero y al apagarlo vuelve el orden original), repetir todo/una/no, radio automática al reproducir una sola canción o un resultado de búsqueda, y panel de cola.
+- Al reabrir, la sesión vuelve en pausa en el mismo punto (`playback_session.json`) y al darle play sigue desde ahí (~0,9 s).
+- Carátulas: solo se descargan las que están en pantalla y se guardan en un caché de 24 MB en memoria.
+- Mediciones: **35–65 MB de RAM** según la página (65 MB en Inicio con todas las carátulas), **48 MB** reproduciendo.
+- Pendiente: crear playlists y añadir canciones desde la app, y el menú de cada canción (Fase 3).
 
 ## Qué necesitaba aprobación (aprobado)
 

@@ -41,6 +41,7 @@ enum Command {
         generation: u64,
         buffer: StreamBuffer,
         duration: Option<Duration>,
+        start_at: Option<Duration>,
     },
     Seek {
         generation: u64,
@@ -114,6 +115,7 @@ impl AudioEngine {
             return false;
         }
         let duration = request.duration.or(shared.duration);
+        let start_at = request.start_at.filter(|d| !d.is_zero());
         let buffer = StreamBuffer::start(self.agent.clone(), request);
         if let Some(old) = shared.buffer.replace(buffer.clone()) {
             old.cancel();
@@ -125,6 +127,7 @@ impl AudioEngine {
             generation: token,
             buffer,
             duration,
+            start_at,
         });
         true
     }
@@ -224,8 +227,26 @@ fn run_worker(player: &Player, shared: &Mutex<Shared>, commands: Receiver<Comman
                 generation,
                 buffer,
                 duration,
+                start_at,
             } => {
                 player.clear();
+                if let Some(position) = start_at {
+                    // Resuming: open with random access and jump straight to the saved spot.
+                    let result = seek_reopen(player, &buffer, position, false);
+                    let mut shared = shared.lock().unwrap();
+                    if shared.generation == generation {
+                        match result {
+                            Ok(()) => shared.state = PlaybackState::Playing,
+                            Err(error) => {
+                                shared.state = PlaybackState::Idle;
+                                shared.error = Some(format!("No se pudo abrir el audio: {error}"));
+                            }
+                        }
+                    } else {
+                        player.clear();
+                    }
+                    continue;
+                }
                 // Not seekable on purpose: a seekable mp4 is scanned to the end before it plays.
                 let decoder = Decoder::builder()
                     .with_data(buffer.reader())

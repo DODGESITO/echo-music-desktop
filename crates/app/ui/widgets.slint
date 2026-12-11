@@ -1,14 +1,38 @@
-// Small building blocks styled like the Kotlin app.
-import { Theme, Icons } from "theme.slint";
+// Building blocks styled like the Kotlin app.
+import { Theme, Icons, Player, Art } from "theme.slint";
 
 export struct SongRow {
     video-id: string,
     title: string,
     subtitle: string,
     duration: string,
-    art: image,
-    has-art: bool,
+    art-url: string,
     explicit: bool,
+}
+
+// Card kinds, as numbers shared with Rust.
+// 0 song, 1 album, 2 playlist, 3 artist, 4 category, 5 local playlist
+export struct CardData {
+    kind: int,
+    id: string,
+    params: string,
+    title: string,
+    subtitle: string,
+    art-url: string,
+    color: color,
+}
+
+// A column of song rows in a horizontally scrolling song shelf.
+export struct SongColumn {
+    first: int,
+    rows: [SongRow],
+}
+
+export struct ShelfData {
+    title: string,
+    is-songs: bool,
+    cards: [CardData],
+    columns: [SongColumn],
 }
 
 export component Icon inherits Rectangle {
@@ -31,6 +55,7 @@ export component IconButton inherits Rectangle {
     in property <string> icon;
     in property <length> icon-size: 22px;
     in property <bool> enabled: true;
+    in property <bool> active;
     in property <color> tint: Theme.text-secondary;
     callback clicked;
     width: 36px;
@@ -40,7 +65,7 @@ export component IconButton inherits Rectangle {
     Icon {
         d: root.icon;
         size: root.icon-size;
-        tint: !root.enabled ? Theme.text-muted : touch.has-hover ? Theme.text : root.tint;
+        tint: !root.enabled ? Theme.text-muted : root.active ? Theme.accent : touch.has-hover ? Theme.text : root.tint;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
     }
@@ -51,17 +76,50 @@ export component IconButton inherits Rectangle {
     }
 }
 
-// Rounded cover art with a music-note placeholder while it loads.
+// Rounded pill button, filled with the accent color when `primary`.
+export component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    callback clicked;
+    height: 40px;
+    border-radius: 20px;
+    background: root.primary ? (touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent) : (touch.has-hover ? #ffffff1f : #ffffff12);
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 20px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 20px; tint: #FFFFFF; }
+        }
+        Text {
+            text: root.text;
+            color: #FFFFFF;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Cover art with a placeholder icon while it loads.
 export component Artwork inherits Rectangle {
-    in property <image> source;
-    in property <bool> loaded;
+    in property <string> url;
+    in property <string> placeholder: Icons.note;
+    property <image> source: root.url == "" ? @image-url("") : Art.get(root.url, Art.revision);
+    property <bool> loaded: root.source.width > 0;
     border-radius: 6px;
     clip: true;
     background: Theme.surface-elevated;
     if !root.loaded: Icon {
-        d: Icons.note;
+        d: root.placeholder;
         tint: Theme.text-muted;
-        size: root.width * 0.45;
+        size: root.width * 0.42;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
     }
@@ -203,12 +261,37 @@ export component NavItem inherits Rectangle {
     }
 }
 
+// Tab chip, as in Biblioteca.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: 34px;
+    border-radius: 17px;
+    background: root.selected ? Theme.text : touch.has-hover ? #ffffff1f : #ffffff12;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            color: root.selected ? #000000 : Theme.text;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component SongItem inherits Rectangle {
     in property <SongRow> song;
     in property <int> number;
-    in property <bool> current;
-    in property <bool> playing;
+    in property <bool> show-number: true;
     callback clicked;
+    property <bool> current: root.song.video-id != "" && root.song.video-id == Player.now-id;
     height: 60px;
     border-radius: 10px;
     background: touch.has-hover ? Theme.surface-elevated : transparent;
@@ -218,12 +301,12 @@ export component SongItem inherits Rectangle {
     }
     HorizontalLayout {
         padding: 8px;
-        padding-left: 12px;
+        padding-left: root.show-number ? 12px : 8px;
         padding-right: 16px;
         spacing: 14px;
-        Text {
+        if root.show-number: Text {
             width: 24px;
-            text: root.current && root.playing ? "▶" : root.number;
+            text: root.current && Player.playing ? "▶" : root.number;
             color: root.current ? Theme.accent : Theme.text-muted;
             font-size: 13px;
             horizontal-alignment: right;
@@ -232,8 +315,7 @@ export component SongItem inherits Rectangle {
         Artwork {
             width: 44px;
             height: 44px;
-            source: root.song.art;
-            loaded: root.song.has-art;
+            url: root.song.art-url;
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -269,11 +351,122 @@ export component SongItem inherits Rectangle {
                 }
             }
         }
-        Text {
+        if root.song.duration != "": Text {
             text: root.song.duration;
             color: Theme.text-muted;
             font-size: 12px;
             vertical-alignment: center;
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    in property <CardData> card;
+    callback clicked;
+    width: 160px;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        alignment: start;
+        if root.card.kind == 4: Rectangle {
+            width: 160px;
+            height: 160px;
+            border-radius: 10px;
+            background: @linear-gradient(135deg, root.card.color 0%, root.card.color.darker(0.6) 100%);
+            Text {
+                x: 14px;
+                y: parent.height - self.height - 14px;
+                width: parent.width - 28px;
+                text: root.card.title;
+                color: #FFFFFF;
+                font-size: 17px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+        }
+        if root.card.kind != 4: Artwork {
+            width: 160px;
+            height: 160px;
+            border-radius: root.card.kind == 3 ? 80px : 10px;
+            url: root.card.art-url;
+            placeholder: root.card.kind == 3 ? Icons.person : root.card.kind == 1 ? Icons.album : root.card.kind == 0 ? Icons.note : Icons.queue;
+            Rectangle {
+                visible: touch.has-hover;
+                background: #00000055;
+            }
+        }
+        if root.card.kind != 4: Text {
+            text: root.card.title;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: root.card.kind == 3 ? center : left;
+        }
+        if root.card.kind != 4: Text {
+            text: root.card.subtitle;
+            color: Theme.text-secondary;
+            font-size: 12px;
+            overflow: elide;
+            horizontal-alignment: root.card.kind == 3 ? center : left;
+        }
+    }
+}
+
+// A titled, horizontally scrolling row of cards or song columns.
+export component ShelfView inherits VerticalLayout {
+    in property <ShelfData> shelf;
+    // Name of this shelf's song list for Rust (for example "home/2").
+    in property <string> key;
+    callback open-card(CardData);
+    callback play(string, int);
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 4px;
+        Text {
+            text: root.shelf.title;
+            color: Theme.text;
+            font-size: 20px;
+            font-weight: 700;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: Icons.chevron-left;
+            enabled: flick.viewport-x < 0;
+            clicked => { flick.viewport-x = min(0, flick.viewport-x + flick.width * 0.8); }
+        }
+        IconButton {
+            icon: Icons.chevron-right;
+            enabled: flick.viewport-x > flick.width - flick.viewport-width + 1px;
+            clicked => { flick.viewport-x = max(flick.width - flick.viewport-width, flick.viewport-x - flick.width * 0.8); }
+        }
+    }
+    flick := Flickable {
+        // Arrows scroll it, so the mouse wheel keeps scrolling the page.
+        interactive: false;
+        height: root.shelf.is-songs ? 240px : 222px;
+        viewport-width: row.preferred-width;
+        animate viewport-x { duration: 250ms; easing: ease-out; }
+        row := HorizontalLayout {
+            spacing: 16px;
+            for card in root.shelf.cards: Card {
+                card: card;
+                clicked => { root.open-card(card); }
+            }
+            for column in root.shelf.columns: VerticalLayout {
+                width: 380px;
+                alignment: start;
+                for song[j] in column.rows: SongItem {
+                    song: song;
+                    show-number: false;
+                    clicked => { root.play(root.key, column.first + j); }
+                }
+            }
         }
     }
 }

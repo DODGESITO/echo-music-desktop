@@ -2,169 +2,452 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod queue;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
-use std::sync::{Arc, Mutex};
+use queue::Queue;
+use slint::{
+    Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
+};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
-use ytmusic::{Locale, Song, YtMusic, http_agent};
+use store::{Library, Playlists, Preferences, RepeatMode, SavedSong, SessionArtist, SessionSong};
+use ytmusic::{Item, ItemKind, Locale, Shelf, Song, YtMusic, http_agent};
 
 slint::include_modules!();
 
-/// Thumbnail size asked from YouTube's image server.
-const THUMB_PX: u32 = 120;
 const TOAST_TIME: Duration = Duration::from_secs(4);
+/// How often the queue and position are saved while playing.
+const SESSION_SAVE_EVERY: Duration = Duration::from_secs(15);
+/// Pages remembered by the back button.
+const BACK_LIMIT: usize = 30;
+const SHELF_COLUMN_ROWS: usize = 4;
 
-/// Everything the UI callbacks and the worker threads share.
-struct Core {
-    yt: YtMusic,
-    engine: AudioEngine,
-    state: Mutex<State>,
+/// Where the user is. Detail pages are fetched again when going back to them.
+#[derive(Clone, Debug, PartialEq)]
+enum View {
+    Page(Page),
+    Detail(Target),
 }
 
-#[derive(Default)]
-struct State {
-    results: Vec<Song>,
-    queue: Vec<Song>,
-    index: Option<usize>,
-    /// Bumped on each search so late answers of an older one are dropped.
-    search_generation: u64,
-    /// Engine token of the song whose end was already handled.
+#[derive(Clone, Debug, PartialEq)]
+enum Target {
+    Album(String),
+    Playlist(String),
+    Artist(String),
+    Category {
+        params: String,
+        title: String,
+    },
+    /// A playlist saved in Biblioteca, by id.
+    Saved(String),
+}
+
+/// UI-thread state. Worker threads only touch `yt` and `engine` and send results back with
+/// `slint::invoke_from_event_loop`.
+struct App {
+    ui: Weak<AppWindow>,
+    yt: Arc<YtMusic>,
+    engine: Arc<AudioEngine>,
+    dir: PathBuf,
+    /// `None` if the file exists but could not be read: then nothing is written over it.
+    library: Option<Library>,
+    playlists: Option<Playlists>,
+    prefs: Preferences,
+    prefs_dirty: bool,
+
+    queue: Queue,
+    repeat: RepeatMode,
+    shuffle: bool,
+    /// The queue is a radio or a single song: keep it going with related songs at the end.
+    autoplay: bool,
+    radio_loading: Option<String>,
+    /// Saved position to resume from when the restored song is first played.
+    resume: Option<Duration>,
     ended_token: Option<u64>,
-    /// Engine token whose error was already shown.
     error_token: Option<u64>,
+
+    /// Song lists the UI can play by name ("search", "detail", "home/2", ...).
+    lists: HashMap<String, Vec<Song>>,
+    /// Songs shown as cards, by video id.
+    card_songs: HashMap<String, Song>,
+    playlist_ids: Vec<String>,
+
+    view: View,
+    back: Vec<View>,
+    search_generation: u64,
+    detail_generation: u64,
+    home_loaded: bool,
+    explore_loaded: bool,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the app state. Never call it from inside another `with_app`.
+fn with_app<R>(f: impl FnOnce(&mut App, &AppWindow) -> R) -> Option<R> {
+    APP.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let app = borrow.as_mut()?;
+        let ui = app.ui.upgrade()?;
+        Some(f(app, &ui))
+    })
+}
+
+/// Runs `f` on the UI thread with the app state (from worker threads).
+fn later(f: impl FnOnce(&mut App, &AppWindow) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        with_app(f);
+    });
 }
 
 fn main() {
     let locale = Locale::from_tag(&sys_locale::get_locale().unwrap_or_else(|| "es-US".into()));
     let agent = http_agent();
     let engine = match AudioEngine::new(agent.clone()) {
-        Ok(engine) => engine,
+        Ok(engine) => Arc::new(engine),
         Err(error) => {
             eprintln!("Echo Music: {error}");
             std::process::exit(1);
         }
     };
-    let core = Arc::new(Core {
-        yt: YtMusic::new(agent, locale),
-        engine,
-        state: Mutex::new(State::default()),
+    let yt = Arc::new(YtMusic::new(agent.clone(), locale));
+    let dir = store::data_dir();
+    let prefs = Preferences::load(&dir).unwrap_or_else(|e| {
+        log::warn!("preferences: {e}");
+        Preferences::load(&std::env::temp_dir().join("echo-music-none")).expect("empty preferences")
     });
+    let library = Library::load(&dir)
+        .map_err(|e| log::warn!("library: {e}"))
+        .ok();
+    let playlists = Playlists::load(&dir)
+        .map_err(|e| log::warn!("playlists: {e}"))
+        .ok();
 
     let ui = AppWindow::new().expect("create window");
-    core.engine.set_volume(ui.get_volume());
-    // Warm up the guest session so the first search is quicker.
-    {
-        let core = core.clone();
-        thread::spawn(move || {
-            let _ = core.yt.visitor_data();
-        });
-    }
-    wire_callbacks(&ui, &core);
-    let _status_timer = start_status_timer(&ui, &core);
+    art::init(&ui, agent);
+    ui.set_volume(prefs.volume());
+    engine.set_volume(prefs.volume());
+    ui.set_shuffle(prefs.shuffle());
+    ui.set_repeat(repeat_number(prefs.repeat_mode()));
+    let (width, height) = prefs.window_size();
+
+    APP.with(|cell| {
+        *cell.borrow_mut() = Some(App {
+            ui: ui.as_weak(),
+            yt: yt.clone(),
+            engine: engine.clone(),
+            dir,
+            library,
+            playlists,
+            repeat: prefs.repeat_mode(),
+            shuffle: prefs.shuffle(),
+            prefs,
+            prefs_dirty: false,
+            queue: Queue::default(),
+            autoplay: false,
+            radio_loading: None,
+            resume: None,
+            ended_token: None,
+            error_token: None,
+            lists: HashMap::new(),
+            card_songs: HashMap::new(),
+            playlist_ids: Vec::new(),
+            view: View::Page(Page::Home),
+            back: Vec::new(),
+            search_generation: 0,
+            detail_generation: 0,
+            home_loaded: false,
+            explore_loaded: false,
+        })
+    });
+
+    wire_callbacks(&ui);
+    with_app(|app, ui| {
+        restore_session(app, ui);
+        load_home(app, ui);
+    });
+    let _status_timer = start_status_timer(&ui);
+    let _session_timer = start_session_timer();
     // Test hook: ECHO_MUSIC_DEMO="query" searches and plays the first result on start.
     if let Ok(query) = std::env::var("ECHO_MUSIC_DEMO") {
-        run_demo(&ui, &core, query);
+        run_demo(&ui, query);
+    }
+    // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
+    // page:library) opens that page on start.
+    if let Ok(spec) = std::env::var("ECHO_MUSIC_OPEN") {
+        with_app(|app, ui| open_spec(app, ui, &spec));
     }
     ui.show().expect("show window");
     // Set after showing: before that, the window system picks its own first size.
-    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.window().set_size(slint::LogicalSize::new(
+        width.clamp(900, 3840) as f32,
+        height.clamp(600, 2160) as f32,
+    ));
     slint::run_event_loop().expect("run event loop");
-}
 
-fn wire_callbacks(ui: &AppWindow, core: &Arc<Core>) {
-    let (c, w) = (core.clone(), ui.as_weak());
-    ui.on_search(move |query| search(&c, &w, query.trim().to_string()));
-
-    let (c, w) = (core.clone(), ui.as_weak());
-    ui.on_play_result(move |i| {
-        let ui = w.unwrap();
-        {
-            let mut state = c.state.lock().unwrap();
-            state.queue = state.results.clone();
-        }
-        let rows: Vec<SongRow> = ui.get_results().iter().collect();
-        ui.set_queue(ModelRc::new(VecModel::from(rows)));
-        start_track(&c, &w, i as usize);
-    });
-
-    let c = core.clone();
-    ui.on_toggle_play(move || c.engine.toggle());
-
-    let (c, w) = (core.clone(), ui.as_weak());
-    ui.on_previous(move || {
-        let status = c.engine.status();
-        let index = c.state.lock().unwrap().index;
-        match index {
-            // Like most players: "previous" first restarts the current song.
-            _ if status.position > Duration::from_secs(3) => c.engine.seek(Duration::ZERO),
-            Some(i) if i > 0 => start_track(&c, &w, i - 1),
-            _ => c.engine.seek(Duration::ZERO),
-        }
-    });
-
-    let (c, w) = (core.clone(), ui.as_weak());
-    ui.on_next(move || play_next(&c, &w));
-
-    let c = core.clone();
-    ui.on_seek(move |fraction| {
-        if let Some(duration) = c.engine.status().duration {
-            c.engine.seek(duration.mul_f32(fraction.clamp(0.0, 1.0)));
-        }
-    });
-
-    let c = core.clone();
-    ui.on_volume_changed(move |v| c.engine.set_volume(v));
-
-    let c = core.clone();
-    ui.on_format_time(move |fraction| {
-        let duration = c.engine.status().duration.unwrap_or_default();
-        format_time(duration.mul_f32(fraction.clamp(0.0, 1.0))).into()
+    with_app(|app, _| {
+        save_session(app);
+        save_prefs(app);
     });
 }
 
-/// Searches `query` and plays the first result once the results arrive (see `ECHO_MUSIC_DEMO`).
-fn run_demo(ui: &AppWindow, core: &Arc<Core>, query: String) {
-    ui.set_query(query.as_str().into());
-    ui.set_page(Page::Search);
-    search(core, &ui.as_weak(), query);
-    let weak = ui.as_weak();
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
-        if let Some(ui) = weak.upgrade()
-            && !ui.get_searching()
-            && ui.get_results().row_count() > 0
-            && ui.get_now_index() < 0
-        {
-            ui.invoke_play_result(0);
-        }
+fn wire_callbacks(ui: &AppWindow) {
+    ui.on_search(|query| {
+        with_app(|app, ui| search(app, ui, query.trim().to_string()));
     });
-    // Leaked on purpose: lives for the whole run.
-    std::mem::forget(timer);
+    ui.on_play_list(|key, index| {
+        with_app(|app, ui| play_list(app, ui, &key, index.max(0) as usize));
+    });
+    ui.on_open_card(|card| {
+        with_app(|app, ui| open_card(app, ui, &card));
+    });
+    ui.on_open_playlist(|index| {
+        with_app(|app, ui| {
+            if let Some(id) = app.playlist_ids.get(index.max(0) as usize).cloned() {
+                open_view(app, ui, View::Detail(Target::Saved(id)), true);
+            }
+        });
+    });
+    ui.on_page_shown(|page| {
+        with_app(|app, ui| page_shown(app, ui, page));
+    });
+    ui.on_go_back(|| {
+        with_app(|app, ui| {
+            if let Some(view) = app.back.pop() {
+                open_view(app, ui, view, false);
+            }
+        });
+    });
+    ui.on_retry(|| {
+        with_app(|app, ui| match app.view.clone() {
+            View::Page(Page::Explore) => load_explore(app, ui),
+            View::Detail(target) => load_detail(app, ui, target),
+            _ => load_home(app, ui),
+        });
+    });
+    ui.on_play_detail(|shuffle| {
+        with_app(|app, ui| {
+            set_shuffle(app, ui, shuffle);
+            let songs = app.lists.get("detail").cloned().unwrap_or_default();
+            play_songs(app, ui, songs, 0, false);
+        });
+    });
+    ui.on_detail_radio(|| {
+        with_app(|app, ui| {
+            if let Some(seed) = app.lists.get("detail").and_then(|s| s.first()).cloned() {
+                play_songs(app, ui, vec![seed], 0, true);
+            }
+        });
+    });
+    ui.on_library_tab_changed(|_| {
+        with_app(show_library);
+    });
+    ui.on_toggle_play(|| {
+        with_app(|app, ui| {
+            let status = app.engine.status();
+            match status.state {
+                // Nothing loaded yet (restored session, error or end): start the current song.
+                PlaybackState::Idle | PlaybackState::Ended if app.queue.current().is_some() => {
+                    let resume = app.resume.take();
+                    start_current(app, ui, resume);
+                }
+                _ => app.engine.toggle(),
+            }
+        });
+    });
+    ui.on_previous(|| {
+        with_app(|app, ui| {
+            let status = app.engine.status();
+            match app.queue.previous_index() {
+                // Like most players: "previous" first restarts the current song.
+                _ if status.position > Duration::from_secs(3) => app.engine.seek(Duration::ZERO),
+                Some(i) => {
+                    app.queue.jump(i);
+                    start_current(app, ui, None);
+                }
+                None => app.engine.seek(Duration::ZERO),
+            }
+        });
+    });
+    ui.on_next(|| {
+        with_app(|app, ui| {
+            if let Some(i) = app.queue.next_index(next_button_repeat(app.repeat)) {
+                app.queue.jump(i);
+                start_current(app, ui, None);
+            }
+        });
+    });
+    ui.on_seek(|fraction| {
+        with_app(|app, ui| {
+            let fraction = fraction.clamp(0.0, 1.0);
+            if app.resume.is_some() {
+                // Restored song not loaded yet: move the saved spot.
+                if let Some(duration) = app.queue.current().and_then(|s| s.duration) {
+                    let position = duration.mul_f32(fraction);
+                    app.resume = Some(position);
+                    ui.set_progress(fraction);
+                    ui.set_position_text(format_time(position).into());
+                }
+            } else if let Some(duration) = app.engine.status().duration {
+                app.engine.seek(duration.mul_f32(fraction));
+            }
+        });
+    });
+    ui.on_volume_changed(|v| {
+        with_app(|app, _| {
+            app.engine.set_volume(v);
+            app.prefs.set_volume(v);
+            app.prefs_dirty = true;
+        });
+    });
+    ui.on_toggle_like(|| {
+        with_app(toggle_like);
+    });
+    ui.on_toggle_shuffle(|| {
+        with_app(|app, ui| {
+            let on = !app.shuffle;
+            set_shuffle(app, ui, on);
+            app.queue.set_shuffle(on);
+            show_queue(app, ui);
+        });
+    });
+    ui.on_cycle_repeat(|| {
+        with_app(|app, ui| {
+            app.repeat = app.repeat.next();
+            app.prefs.set_repeat_mode(app.repeat);
+            save_prefs(app);
+            ui.set_repeat(repeat_number(app.repeat));
+            update_controls(app, ui);
+        });
+    });
+    ui.on_format_time(|fraction| {
+        with_app(|app, _| {
+            let duration = app
+                .engine
+                .status()
+                .duration
+                .or_else(|| app.queue.current().and_then(|s| s.duration))
+                .unwrap_or_default();
+            format_time(duration.mul_f32(fraction.clamp(0.0, 1.0)))
+        })
+        .unwrap_or_default()
+        .into()
+    });
 }
 
-fn search(core: &Arc<Core>, weak: &Weak<AppWindow>, query: String) {
+// ---- Navigation ----
+
+fn open_view(app: &mut App, ui: &AppWindow, view: View, remember: bool) {
+    if remember && app.view != view {
+        app.back.push(app.view.clone());
+        if app.back.len() > BACK_LIMIT {
+            app.back.remove(0);
+        }
+    }
+    app.view = view.clone();
+    ui.set_can_back(!app.back.is_empty());
+    match view {
+        View::Page(page) => {
+            ui.set_page(page);
+            refresh_page(app, ui, page);
+        }
+        View::Detail(target) => {
+            ui.set_page(Page::Detail);
+            load_detail(app, ui, target);
+        }
+    }
+}
+
+/// The page changed in the UI (sidebar or search box).
+fn page_shown(app: &mut App, ui: &AppWindow, page: Page) {
+    let same = match &app.view {
+        View::Page(p) => *p == page,
+        View::Detail(_) => page == Page::Detail,
+    };
+    if !same {
+        open_view(app, ui, View::Page(page), true);
+    }
+}
+
+fn refresh_page(app: &mut App, ui: &AppWindow, page: Page) {
+    match page {
+        Page::Home if !app.home_loaded => load_home(app, ui),
+        Page::Explore if !app.explore_loaded => load_explore(app, ui),
+        Page::Library => show_library(app, ui),
+        _ => {}
+    }
+}
+
+fn open_card(app: &mut App, ui: &AppWindow, card: &CardData) {
+    let id = card.id.to_string();
+    let target = match card.kind {
+        0 => {
+            if let Some(song) = app.card_songs.get(&id).cloned() {
+                play_songs(app, ui, vec![song], 0, true);
+            }
+            return;
+        }
+        1 => Target::Album(id),
+        2 => Target::Playlist(id),
+        3 => Target::Artist(id),
+        4 => Target::Category {
+            params: card.params.to_string(),
+            title: card.title.to_string(),
+        },
+        _ => Target::Saved(id),
+    };
+    open_view(app, ui, View::Detail(target), true);
+}
+
+fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
+    let (kind, id) = spec.split_once(':').unwrap_or((spec, ""));
+    let view = match kind {
+        "album" => View::Detail(Target::Album(id.into())),
+        "artist" => View::Detail(Target::Artist(id.into())),
+        "playlist" => View::Detail(Target::Playlist(id.into())),
+        "saved" => View::Detail(Target::Saved(id.into())),
+        "page" => {
+            if let Some(tab) = id.strip_prefix("library") {
+                ui.set_library_tab(tab.trim_start_matches('/').parse().unwrap_or(0));
+            }
+            View::Page(match id {
+                "explore" => Page::Explore,
+                id if id.starts_with("library") => Page::Library,
+                _ => Page::Home,
+            })
+        }
+        _ => return,
+    };
+    open_view(app, ui, view, true);
+}
+
+// ---- Pages ----
+
+fn search(app: &mut App, ui: &AppWindow, query: String) {
     if query.is_empty() {
         return;
     }
-    let generation = {
-        let mut state = core.state.lock().unwrap();
-        state.search_generation += 1;
-        state.search_generation
-    };
-    let ui = weak.unwrap();
+    if app.view != View::Page(Page::Search) {
+        open_view(app, ui, View::Page(Page::Search), true);
+    }
+    app.search_generation += 1;
+    let generation = app.search_generation;
     ui.set_results_title(format!("Resultados para \u{201c}{query}\u{201d}").into());
-    ui.set_results(ModelRc::new(VecModel::<SongRow>::default()));
+    ui.set_results(ModelRc::default());
     ui.set_search_message(SharedString::new());
     ui.set_searching(true);
 
-    let (core, weak) = (core.clone(), weak.clone());
+    let yt = app.yt.clone();
     thread::spawn(move || {
-        let result = core.yt.search_songs(&query);
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            if core.state.lock().unwrap().search_generation != generation {
+        let result = yt.search_songs(&query);
+        later(move |app, ui| {
+            if app.search_generation != generation {
                 return;
             }
             ui.set_searching(false);
@@ -173,20 +456,13 @@ fn search(core: &Arc<Core>, weak: &Weak<AppWindow>, query: String) {
                     if songs.is_empty() {
                         ui.set_search_message("No se encontraron canciones.".into());
                     }
-                    let rows: Vec<SongRow> = songs.iter().map(song_row).collect();
-                    ui.set_results(ModelRc::new(VecModel::from(rows)));
-                    load_art(&core, &weak, &songs, generation);
-                    core.state.lock().unwrap().results = songs;
+                    ui.set_results(rows(&songs));
+                    app.lists.insert("search".into(), songs);
                 }
                 Err(error) => {
                     log::warn!("search failed: {error}");
                     ui.set_search_message(
-                        if error.is_temporary() {
-                            "No hay conexión con YouTube Music. Revisa tu internet e intenta de nuevo."
-                        } else {
-                            "No se pudo buscar. Intenta de nuevo."
-                        }
-                        .into(),
+                        network_message(&error, "No se pudo buscar. Intenta de nuevo.").into(),
                     );
                 }
             }
@@ -194,122 +470,298 @@ fn search(core: &Arc<Core>, weak: &Weak<AppWindow>, query: String) {
     });
 }
 
-fn load_art(core: &Arc<Core>, weak: &Weak<AppWindow>, songs: &[Song], generation: u64) {
-    let items: Vec<(String, String)> = songs
-        .iter()
-        .filter_map(|s| Some((s.video_id.clone(), s.thumbnail_sized(THUMB_PX)?)))
-        .collect();
-    let weak = weak.clone();
-    let core_check = core.clone();
-    art::load_all(
-        core.yt.agent().clone(),
-        items,
-        move |video_id, pixels| {
-            let weak = weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = weak.upgrade() {
-                    apply_art(&ui, &video_id, slint::Image::from_rgba8(pixels));
+fn load_home(app: &mut App, ui: &AppWindow) {
+    ui.set_home_loading(true);
+    ui.set_home_message(SharedString::new());
+    let yt = app.yt.clone();
+    thread::spawn(move || {
+        let result = yt.home();
+        later(move |app, ui| {
+            ui.set_home_loading(false);
+            match result {
+                Ok(page) => {
+                    app.home_loaded = true;
+                    ui.set_home(shelves(app, "home", &page.shelves));
                 }
-            });
-        },
-        move || core_check.state.lock().unwrap().search_generation == generation,
-    );
-}
-
-/// Puts a downloaded cover on every row (results and queue) of that song.
-fn apply_art(ui: &AppWindow, video_id: &str, image: slint::Image) {
-    for model in [ui.get_results(), ui.get_queue()] {
-        for i in 0..model.row_count() {
-            if let Some(mut row) = model.row_data(i)
-                && row.video_id == video_id
-                && !row.has_art
-            {
-                row.art = image.clone();
-                row.has_art = true;
-                model.set_row_data(i, row);
+                Err(error) => {
+                    log::warn!("home failed: {error}");
+                    ui.set_home_message(
+                        network_message(&error, "No se pudo cargar el inicio.").into(),
+                    );
+                }
             }
-        }
-    }
+        });
+    });
 }
 
-fn song_row(song: &Song) -> SongRow {
-    let mut subtitle = song.artists_text();
-    if let Some(album) = &song.album {
-        subtitle = if subtitle.is_empty() {
-            album.clone()
-        } else {
-            format!("{subtitle} • {album}")
-        };
-    }
-    SongRow {
-        video_id: song.video_id.as_str().into(),
-        title: song.title.as_str().into(),
-        subtitle: subtitle.into(),
-        duration: song.duration.map(format_time).unwrap_or_default().into(),
-        art: Default::default(),
-        has_art: false,
-        explicit: song.explicit,
-    }
+fn load_explore(app: &mut App, ui: &AppWindow) {
+    ui.set_explore_loading(true);
+    ui.set_explore_message(SharedString::new());
+    let yt = app.yt.clone();
+    thread::spawn(move || {
+        let result = yt.explore();
+        later(move |app, ui| {
+            ui.set_explore_loading(false);
+            match result {
+                Ok(page) => {
+                    app.explore_loaded = true;
+                    ui.set_explore(shelves(app, "explore", &page.shelves));
+                }
+                Err(error) => {
+                    log::warn!("explore failed: {error}");
+                    ui.set_explore_message(
+                        network_message(&error, "No se pudo cargar Explorar.").into(),
+                    );
+                }
+            }
+        });
+    });
 }
 
-fn play_next(core: &Arc<Core>, weak: &Weak<AppWindow>) {
-    let next = {
-        let state = core.state.lock().unwrap();
-        state
-            .index
-            .map(|i| i + 1)
-            .filter(|&i| i < state.queue.len())
-    };
-    if let Some(i) = next {
-        start_track(core, weak, i);
-    }
-}
+fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
+    app.detail_generation += 1;
+    let generation = app.detail_generation;
+    ui.set_detail_message(SharedString::new());
+    ui.set_detail_songs(ModelRc::default());
+    ui.set_detail_shelves(ModelRc::default());
+    ui.set_detail_is_category(matches!(target, Target::Category { .. }));
+    app.lists.remove("detail");
 
-/// Looks up the stream for queue item `index` on a worker thread and starts it.
-fn start_track(core: &Arc<Core>, weak: &Weak<AppWindow>, index: usize) {
-    let song = {
-        let mut state = core.state.lock().unwrap();
-        let Some(song) = state.queue.get(index).cloned() else {
+    // Saved playlists with their songs are shown from the file, no network needed.
+    let mut remote = target.clone();
+    if let Target::Saved(id) = &target {
+        let Some(playlist) = app.playlists.as_ref().and_then(|p| p.get(id)).cloned() else {
+            ui.set_detail_loading(false);
+            ui.set_detail_message("Esta playlist ya no existe.".into());
             return;
         };
-        state.index = Some(index);
-        song
-    };
-    if let Some(ui) = weak.upgrade() {
-        ui.set_now_index(index as i32);
-        ui.set_progress(0.0);
-        ui.set_position_text("0:00".into());
-        ui.set_duration_text(song.duration.map(format_time).unwrap_or_default().into());
-    }
-    let token = core.engine.prepare(song.duration);
-    let (core, weak) = (core.clone(), weak.clone());
-    thread::spawn(move || {
-        let result = core
-            .yt
-            .resolve_audio(&song.video_id, false, move |_, wait| {
-                let weak = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        show_toast(
-                            &ui,
-                            format!(
-                                "YouTube está ocupado, reintentando en {} s…",
-                                wait.as_secs()
-                            ),
-                        );
-                    }
-                });
+        if !playlist.saved_songs.is_empty() || playlist.source_type == "LOCAL" {
+            let songs: Vec<Song> = playlist.saved_songs.iter().map(saved_to_song).collect();
+            ui.set_detail(DetailData {
+                kind: 5,
+                label: "PLAYLIST".into(),
+                title: playlist.title.as_str().into(),
+                subtitle: playlist.author.as_str().into(),
+                second: songs_count(songs.len()).into(),
+                description: SharedString::new(),
+                art_url: playlist
+                    .cover()
+                    .map(|u| ytmusic::resize_thumbnail(u, art::HEADER_PX))
+                    .unwrap_or_default()
+                    .into(),
             });
+            ui.set_detail_songs(rows(&songs));
+            ui.set_detail_songs_title(SharedString::new());
+            app.lists.insert("detail".into(), songs);
+            ui.set_detail_loading(false);
+            return;
+        }
+        remote = Target::Playlist(id.clone());
+    }
+
+    ui.set_detail_loading(true);
+    let yt = app.yt.clone();
+    thread::spawn(move || {
+        let result = match &remote {
+            Target::Album(id) => yt.album(id),
+            Target::Playlist(id) | Target::Saved(id) => yt.playlist(id),
+            Target::Artist(id) => yt.artist(id),
+            Target::Category { params, .. } => yt.category(params),
+        };
+        later(move |app, ui| {
+            if app.detail_generation != generation {
+                return;
+            }
+            ui.set_detail_loading(false);
+            let page = match result {
+                Ok(page) => page,
+                Err(error) => {
+                    log::warn!("detail {remote:?} failed: {error}");
+                    ui.set_detail_message(
+                        network_message(&error, "No se pudo abrir esta página.").into(),
+                    );
+                    return;
+                }
+            };
+            let (kind, label) = match &remote {
+                Target::Album(_) if page.subtitle.starts_with("Sencillo") => (1, "SENCILLO"),
+                Target::Album(_) => (1, "ÁLBUM"),
+                Target::Artist(_) => (3, "ARTISTA"),
+                _ => (2, "PLAYLIST"),
+            };
+            let title = match &remote {
+                Target::Category { title, .. } if page.title.is_empty() => title.clone(),
+                _ => page.title.clone(),
+            };
+            let subtitle = [page.author.as_str(), page.subtitle.as_str()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" • ");
+            ui.set_detail(DetailData {
+                kind,
+                label: label.into(),
+                title: title.into(),
+                subtitle: subtitle.into(),
+                second: page.second_subtitle.as_str().into(),
+                description: short(&page.description, 280).into(),
+                art_url: page
+                    .thumbnail
+                    .as_deref()
+                    .map(|u| ytmusic::resize_thumbnail(u, art::HEADER_PX))
+                    .unwrap_or_default()
+                    .into(),
+            });
+            ui.set_detail_songs_title(if page.songs_title.is_empty() {
+                "Canciones".into()
+            } else {
+                page.songs_title.as_str().into()
+            });
+            // On an album page every row would repeat the album's name.
+            let shown: Vec<Song> = if matches!(remote, Target::Album(_)) {
+                page.songs
+                    .iter()
+                    .map(|s| Song {
+                        album: None,
+                        ..s.clone()
+                    })
+                    .collect()
+            } else {
+                page.songs.clone()
+            };
+            ui.set_detail_songs(rows(&shown));
+            ui.set_detail_shelves(shelves(app, "detail", &page.shelves));
+            app.lists.insert("detail".into(), page.songs);
+        });
+    });
+}
+
+fn show_library(app: &mut App, ui: &AppWindow) {
+    let tab = ui.get_library_tab();
+    if tab == 2 {
+        let list = app
+            .playlists
+            .as_ref()
+            .map(|p| p.list().to_vec())
+            .unwrap_or_default();
+        app.playlist_ids = list.iter().map(|p| p.id.clone()).collect();
+        let playlist_rows: Vec<SongRow> = list
+            .iter()
+            .map(|p| SongRow {
+                video_id: SharedString::new(),
+                title: p.title.as_str().into(),
+                subtitle: format!(
+                    "{} • {}",
+                    songs_count(p.saved_songs.len()),
+                    source_name(&p.source_type)
+                )
+                .into(),
+                duration: SharedString::new(),
+                art_url: p
+                    .cover()
+                    .map(|u| ytmusic::resize_thumbnail(u, art::ROW_PX))
+                    .unwrap_or_default()
+                    .into(),
+                explicit: false,
+            })
+            .collect();
+        ui.set_library_playlists(ModelRc::new(VecModel::from(playlist_rows)));
+        return;
+    }
+    let songs: Vec<Song> = app
+        .library
+        .as_ref()
+        .map(|l| {
+            let list = if tab == 0 { l.favorites() } else { l.history() };
+            list.iter().map(saved_to_song).collect()
+        })
+        .unwrap_or_default();
+    ui.set_library_songs(rows(&songs));
+    app.lists.insert("library".into(), songs);
+}
+
+// ---- Playback ----
+
+fn play_list(app: &mut App, ui: &AppWindow, key: &str, index: usize) {
+    if key == "queue" {
+        if app.queue.jump(index) {
+            start_current(app, ui, None);
+        }
+        return;
+    }
+    let Some(songs) = app.lists.get(key).cloned() else {
+        return;
+    };
+    // A search result plays its own radio, like YouTube Music.
+    if key == "search" {
+        if let Some(song) = songs.get(index).cloned() {
+            play_songs(app, ui, vec![song], 0, true);
+        }
+        return;
+    }
+    let single = songs.len() == 1;
+    play_songs(app, ui, songs, index, single);
+}
+
+fn play_songs(app: &mut App, ui: &AppWindow, songs: Vec<Song>, start: usize, autoplay: bool) {
+    if songs.is_empty() {
+        return;
+    }
+    app.queue.set(songs, start, app.shuffle);
+    app.autoplay = autoplay;
+    app.radio_loading = None;
+    app.resume = None;
+    show_queue(app, ui);
+    start_current(app, ui, None);
+}
+
+/// Shows the current song and starts loading its stream (from `resume` if given).
+fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
+    let Some(song) = app.queue.current().cloned() else {
+        return;
+    };
+    app.resume = None;
+    show_now(app, ui, &song);
+    ui.set_progress(0.0);
+    ui.set_position_text(format_time(resume.unwrap_or_default()).into());
+
+    if !app.prefs.pause_history()
+        && let Some(library) = app.library.as_mut()
+        && let Err(e) = library.add_history(song_to_saved(&song))
+    {
+        log::warn!("history: {e}");
+    }
+    if ui.get_page() == Page::Library && ui.get_library_tab() == 1 {
+        show_library(app, ui);
+    }
+    save_session_at(app, resume.unwrap_or_default());
+    maybe_extend_radio(app);
+
+    let token = app.engine.prepare(song.duration);
+    let (yt, engine) = (app.yt.clone(), app.engine.clone());
+    thread::spawn(move || {
+        let result = yt.resolve_audio(&song.video_id, false, |_, wait| {
+            later(move |_, ui| {
+                show_toast(
+                    ui,
+                    format!(
+                        "YouTube está ocupado, reintentando en {} s…",
+                        wait.as_secs()
+                    ),
+                )
+            });
+        });
         match result {
             Ok(stream) => {
                 log::info!("{}: stream from {}", song.video_id, stream.source);
-                core.engine.load(
+                engine.load(
                     token,
                     StreamRequest {
                         url: stream.url,
                         headers: stream.headers,
                         content_length: stream.content_length,
                         duration: stream.duration.or(song.duration),
+                        start_at: resume,
                     },
                 );
             }
@@ -324,58 +776,262 @@ fn start_track(core: &Arc<Core>, weak: &Weak<AppWindow>, index: usize) {
                     }
                     _ => "No se pudo cargar la canción.".to_string(),
                 };
-                core.engine.fail(token, message);
+                engine.fail(token, message);
             }
         }
     });
 }
 
-/// Polls the audio engine a few times per second to update the player bar.
-fn start_status_timer(ui: &AppWindow, core: &Arc<Core>) -> Timer {
-    let timer = Timer::default();
-    let (core, weak) = (core.clone(), ui.as_weak());
-    timer.start(TimerMode::Repeated, Duration::from_millis(200), move || {
-        let Some(ui) = weak.upgrade() else { return };
-        let status = core.engine.status();
-        ui.set_playing(status.state == PlaybackState::Playing);
-        ui.set_loading(status.state == PlaybackState::Loading);
-        let duration = status.duration.unwrap_or_default();
-        let position = status.position.min(duration);
-        ui.set_progress(if duration.is_zero() {
-            0.0
-        } else {
-            position.as_secs_f32() / duration.as_secs_f32()
-        });
-        ui.set_position_text(format_time(position).into());
-        if !duration.is_zero() {
-            ui.set_duration_text(format_time(duration).into());
-        }
+/// Player bar, like button and the "now playing" marks in lists.
+fn show_now(app: &App, ui: &AppWindow, song: &Song) {
+    ui.set_now(song_row(song));
+    ui.set_has_song(true);
+    ui.set_now_index(app.queue.index().map_or(-1, |i| i as i32));
+    ui.set_duration_text(song.duration.map(format_time).unwrap_or_default().into());
+    ui.set_liked(
+        app.library
+            .as_ref()
+            .is_some_and(|l| l.is_favorite(&song.video_id)),
+    );
+    ui.global::<Player>()
+        .set_now_id(song.video_id.as_str().into());
+    update_controls(app, ui);
+}
 
-        let token = core.engine.current_token();
-        if let Some(error) = status.error {
-            let new = {
-                let mut state = core.state.lock().unwrap();
-                let new = state.error_token != Some(token);
-                state.error_token = Some(token);
-                new
-            };
-            if new {
-                show_toast(&ui, error);
+fn update_controls(app: &App, ui: &AppWindow) {
+    ui.set_can_previous(app.queue.current().is_some());
+    ui.set_can_next(
+        app.queue
+            .next_index(next_button_repeat(app.repeat))
+            .is_some(),
+    );
+}
+
+fn show_queue(app: &App, ui: &AppWindow) {
+    ui.set_queue(rows(app.queue.songs()));
+    ui.set_now_index(app.queue.index().map_or(-1, |i| i as i32));
+    update_controls(app, ui);
+}
+
+/// With autoplay on, fetches the current song's radio when the queue is about to run out.
+fn maybe_extend_radio(app: &mut App) {
+    if !app.autoplay {
+        return;
+    }
+    let Some(index) = app.queue.index() else {
+        return;
+    };
+    if index + 2 < app.queue.songs().len() {
+        return;
+    }
+    let Some(seed) = app.queue.current().map(|s| s.video_id.clone()) else {
+        return;
+    };
+    if app.radio_loading.as_deref() == Some(seed.as_str()) {
+        return;
+    }
+    app.radio_loading = Some(seed.clone());
+    let yt = app.yt.clone();
+    thread::spawn(move || {
+        let result = yt.radio(&seed);
+        later(move |app, ui| {
+            if app.radio_loading.as_deref() != Some(seed.as_str()) {
+                return;
             }
+            match result {
+                Ok(songs) => {
+                    let added = app.queue.append(songs);
+                    log::info!("radio for {seed}: {added} songs added");
+                    show_queue(app, ui);
+                }
+                Err(error) => {
+                    log::warn!("radio for {seed}: {error}");
+                    app.radio_loading = None;
+                }
+            }
+        });
+    });
+}
+
+fn handle_ended(app: &mut App, ui: &AppWindow) {
+    if app.repeat == RepeatMode::One {
+        start_current(app, ui, None);
+        return;
+    }
+    if let Some(i) = app.queue.next_index(app.repeat) {
+        app.queue.jump(i);
+        start_current(app, ui, None);
+    }
+}
+
+fn set_shuffle(app: &mut App, ui: &AppWindow, on: bool) {
+    app.shuffle = on;
+    app.prefs.set_shuffle(on);
+    save_prefs(app);
+    ui.set_shuffle(on);
+}
+
+fn toggle_like(app: &mut App, ui: &AppWindow) {
+    let Some(song) = app.queue.current().cloned() else {
+        return;
+    };
+    let Some(library) = app.library.as_mut() else {
+        show_toast(
+            ui,
+            "No se pudo leer tu biblioteca, así que no se guardan cambios.".into(),
+        );
+        return;
+    };
+    match library.toggle_favorite(song_to_saved(&song)) {
+        Ok(liked) => {
+            ui.set_liked(liked);
+            show_toast(
+                ui,
+                if liked {
+                    "Añadida a favoritos"
+                } else {
+                    "Quitada de favoritos"
+                }
+                .into(),
+            );
         }
-        if status.state == PlaybackState::Ended {
-            let new = {
-                let mut state = core.state.lock().unwrap();
-                let new = state.ended_token != Some(token);
-                state.ended_token = Some(token);
-                new
-            };
-            if new {
-                play_next(&core, &weak);
+        Err(e) => {
+            log::warn!("favorites: {e}");
+            show_toast(ui, "No se pudo guardar el favorito.".into());
+        }
+    }
+    if ui.get_page() == Page::Library && ui.get_library_tab() == 0 {
+        show_library(app, ui);
+    }
+}
+
+// ---- Session and preferences ----
+
+fn restore_session(app: &mut App, ui: &AppWindow) {
+    let Some(session) = store::load_session(&app.dir) else {
+        return;
+    };
+    let songs: Vec<Song> = session.queue.iter().map(session_to_song).collect();
+    app.queue.restore(songs, session.current_index as usize);
+    let Some(song) = app.queue.current().cloned() else {
+        return;
+    };
+    let position = Duration::from_millis(session.position_ms.max(0) as u64);
+    app.resume = Some(position);
+    show_queue(app, ui);
+    show_now(app, ui, &song);
+    ui.set_position_text(format_time(position).into());
+    if let Some(duration) = song.duration.filter(|d| !d.is_zero()) {
+        ui.set_progress((position.as_secs_f32() / duration.as_secs_f32()).min(1.0));
+    }
+}
+
+fn save_session(app: &App) {
+    let position = match app.resume {
+        Some(resume) => resume,
+        None => app.engine.status().position,
+    };
+    save_session_at(app, position);
+}
+
+fn save_session_at(app: &App, position: Duration) {
+    let queue: Vec<SessionSong> = app.queue.songs().iter().map(song_to_session).collect();
+    let index = app.queue.index().unwrap_or(0);
+    if let Err(e) = store::save_session(&app.dir, &queue, index, position.as_millis() as i64) {
+        log::warn!("session: {e}");
+    }
+}
+
+fn save_prefs(app: &mut App) {
+    if let Err(e) = app.prefs.save() {
+        log::warn!("preferences: {e}");
+    }
+    app.prefs_dirty = false;
+}
+
+fn start_session_timer() -> Timer {
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, SESSION_SAVE_EVERY, || {
+        with_app(|app, _| {
+            if app.engine.status().state == PlaybackState::Playing {
+                save_session(app);
             }
+            if app.prefs_dirty {
+                save_prefs(app);
+            }
+        });
+    });
+    timer
+}
+
+// ---- Status polling ----
+
+/// Polls the audio engine a few times per second to update the player bar.
+fn start_status_timer(ui: &AppWindow) -> Timer {
+    let timer = Timer::default();
+    let weak = ui.as_weak();
+    timer.start(TimerMode::Repeated, Duration::from_millis(200), move || {
+        if weak.upgrade().is_some() {
+            with_app(poll_status);
         }
     });
     timer
+}
+
+fn poll_status(app: &mut App, ui: &AppWindow) {
+    let status = app.engine.status();
+    let playing = status.state == PlaybackState::Playing;
+    ui.set_playing(playing);
+    ui.global::<Player>().set_playing(playing);
+    ui.set_loading(status.state == PlaybackState::Loading);
+    // A restored song shows its saved spot until it is played.
+    if app.resume.is_some() {
+        return;
+    }
+    let duration = status.duration.unwrap_or_default();
+    let position = status.position.min(duration);
+    ui.set_progress(if duration.is_zero() {
+        0.0
+    } else {
+        position.as_secs_f32() / duration.as_secs_f32()
+    });
+    ui.set_position_text(format_time(position).into());
+    if !duration.is_zero() {
+        ui.set_duration_text(format_time(duration).into());
+    }
+
+    let token = app.engine.current_token();
+    if let Some(error) = status.error
+        && app.error_token != Some(token)
+    {
+        app.error_token = Some(token);
+        show_toast(ui, error);
+    }
+    if status.state == PlaybackState::Ended && app.ended_token != Some(token) {
+        app.ended_token = Some(token);
+        handle_ended(app, ui);
+    }
+}
+
+/// Searches `query` and plays the first result once the results arrive (see `ECHO_MUSIC_DEMO`).
+fn run_demo(ui: &AppWindow, query: String) {
+    ui.set_query(query.as_str().into());
+    with_app(|app, ui| search(app, ui, query));
+    let weak = ui.as_weak();
+    let timer = Timer::default();
+    let mut started = false;
+    timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
+        if let Some(ui) = weak.upgrade()
+            && !started
+            && !ui.get_searching()
+            && ui.get_results().row_count() > 0
+        {
+            started = true;
+            ui.invoke_play_list("search".into(), 0);
+        }
+    });
+    // Leaked on purpose: lives for the whole run.
+    std::mem::forget(timer);
 }
 
 fn show_toast(ui: &AppWindow, text: String) {
@@ -389,6 +1045,220 @@ fn show_toast(ui: &AppWindow, text: String) {
             ui.set_toast(SharedString::new());
         }
     });
+}
+
+// ---- Conversions ----
+
+fn rows(songs: &[Song]) -> ModelRc<SongRow> {
+    ModelRc::new(VecModel::from(
+        songs.iter().map(song_row).collect::<Vec<_>>(),
+    ))
+}
+
+fn song_row(song: &Song) -> SongRow {
+    let mut subtitle = song.artists_text();
+    if let Some(album) = song.album.as_deref().filter(|a| *a != song.title) {
+        subtitle = if subtitle.is_empty() {
+            album.to_string()
+        } else {
+            format!("{subtitle} • {album}")
+        };
+    }
+    SongRow {
+        video_id: song.video_id.as_str().into(),
+        title: song.title.as_str().into(),
+        subtitle: subtitle.into(),
+        duration: song.duration.map(format_time).unwrap_or_default().into(),
+        art_url: song.thumbnail_sized(art::ROW_PX).unwrap_or_default().into(),
+        explicit: song.explicit,
+    }
+}
+
+/// Turns page shelves into UI shelves and remembers their songs under `prefix/index`.
+fn shelves(app: &mut App, prefix: &str, list: &[Shelf]) -> ModelRc<ShelfData> {
+    let key_prefix = format!("{prefix}/");
+    app.lists.retain(|k, _| !k.starts_with(&key_prefix));
+    let mut out = Vec::new();
+    for (i, shelf) in list.iter().enumerate() {
+        if shelf.is_song_list() {
+            let songs: Vec<Song> = shelf
+                .items
+                .iter()
+                .filter_map(|it| it.song.clone())
+                .collect();
+            let columns: Vec<SongColumn> = songs
+                .chunks(SHELF_COLUMN_ROWS)
+                .enumerate()
+                .map(|(c, chunk)| SongColumn {
+                    first: (c * SHELF_COLUMN_ROWS) as i32,
+                    rows: rows(chunk),
+                })
+                .collect();
+            app.lists.insert(format!("{key_prefix}{i}"), songs);
+            out.push(ShelfData {
+                title: shelf.title.as_str().into(),
+                is_songs: true,
+                cards: ModelRc::default(),
+                columns: ModelRc::new(VecModel::from(columns)),
+            });
+        } else {
+            let cards: Vec<CardData> = shelf.items.iter().map(|it| card(app, it)).collect();
+            out.push(ShelfData {
+                title: shelf.title.as_str().into(),
+                is_songs: false,
+                cards: ModelRc::new(VecModel::from(cards)),
+                columns: ModelRc::default(),
+            });
+        }
+    }
+    ModelRc::new(VecModel::from(out))
+}
+
+fn card(app: &mut App, item: &Item) -> CardData {
+    let kind = match item.kind {
+        ItemKind::Song => 0,
+        ItemKind::Album => 1,
+        ItemKind::Playlist => 2,
+        ItemKind::Artist => 3,
+        ItemKind::Category => 4,
+    };
+    if let Some(song) = &item.song {
+        app.card_songs.insert(song.video_id.clone(), song.clone());
+    }
+    CardData {
+        kind,
+        id: item.id.as_str().into(),
+        params: item.params.as_deref().unwrap_or_default().into(),
+        title: item.title.as_str().into(),
+        subtitle: item.subtitle.as_str().into(),
+        art_url: item
+            .thumbnail
+            .as_deref()
+            .map(|u| ytmusic::resize_thumbnail(u, art::CARD_PX))
+            .unwrap_or_default()
+            .into(),
+        color: Color::from_argb_encoded(item.color.unwrap_or(0xFF3A_3A3A) | 0xFF00_0000),
+    }
+}
+
+fn song_to_saved(song: &Song) -> SavedSong {
+    SavedSong::new(
+        &song.video_id,
+        &song.title,
+        &song.artists,
+        song.thumbnail.as_deref(),
+        song.duration.map(|d| d.as_secs()),
+    )
+}
+
+fn saved_to_song(saved: &SavedSong) -> Song {
+    Song {
+        video_id: saved.id.clone(),
+        title: saved.title.clone(),
+        artists: saved
+            .artist
+            .split(", ")
+            .filter(|a| !a.is_empty())
+            .map(str::to_string)
+            .collect(),
+        thumbnail: Some(saved.thumbnail.clone()).filter(|t| !t.is_empty()),
+        duration: saved
+            .duration
+            .filter(|d| *d > 0)
+            .map(|d| Duration::from_secs(d as u64)),
+        ..Song::default()
+    }
+}
+
+fn song_to_session(song: &Song) -> SessionSong {
+    SessionSong {
+        id: song.video_id.clone(),
+        title: song.title.clone(),
+        artists: song
+            .artists
+            .iter()
+            .enumerate()
+            .map(|(i, name)| SessionArtist {
+                name: name.clone(),
+                id: if i == 0 { song.artist_id.clone() } else { None },
+            })
+            .collect(),
+        album_name: song.album.clone(),
+        album_id: song.album_id.clone(),
+        thumbnail: song.thumbnail.clone().unwrap_or_default(),
+        duration: song.duration.map(|d| d.as_secs() as i64),
+        explicit: song.explicit,
+    }
+}
+
+fn session_to_song(s: &SessionSong) -> Song {
+    Song {
+        video_id: s.id.clone(),
+        title: s.title.clone(),
+        artists: s.artists.iter().map(|a| a.name.clone()).collect(),
+        artist_id: s.artists.first().and_then(|a| a.id.clone()),
+        album: s.album_name.clone(),
+        album_id: s.album_id.clone(),
+        duration: s
+            .duration
+            .filter(|d| *d > 0)
+            .map(|d| Duration::from_secs(d as u64)),
+        thumbnail: Some(s.thumbnail.clone()).filter(|t| !t.is_empty()),
+        explicit: s.explicit,
+    }
+}
+
+/// The next button wraps around with any repeat mode on (repeat one only loops on its own).
+fn next_button_repeat(mode: RepeatMode) -> RepeatMode {
+    if mode == RepeatMode::Off {
+        RepeatMode::Off
+    } else {
+        RepeatMode::All
+    }
+}
+
+fn repeat_number(mode: RepeatMode) -> i32 {
+    match mode {
+        RepeatMode::Off => 0,
+        RepeatMode::All => 1,
+        RepeatMode::One => 2,
+    }
+}
+
+fn songs_count(n: usize) -> String {
+    if n == 1 {
+        "1 canción".into()
+    } else {
+        format!("{n} canciones")
+    }
+}
+
+fn source_name(source: &str) -> &'static str {
+    match source {
+        "YOUTUBE_MUSIC" => "YouTube Music",
+        "SPOTIFY" => "Spotify",
+        "PODCAST" => "Podcast",
+        _ => "Local",
+    }
+}
+
+fn network_message(error: &ytmusic::Error, fallback: &str) -> String {
+    if error.is_temporary() {
+        "No hay conexión con YouTube Music. Revisa tu internet e intenta de nuevo.".into()
+    } else {
+        fallback.into()
+    }
+}
+
+/// First `max` characters, cut at a word and marked with "…".
+fn short(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
+    format!("{cut}…")
 }
 
 fn format_time(d: Duration) -> String {
@@ -409,5 +1279,27 @@ mod tests {
         assert_eq!(format_time(Duration::from_secs(0)), "0:00");
         assert_eq!(format_time(Duration::from_secs(205)), "3:25");
         assert_eq!(format_time(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    #[test]
+    fn shortens_at_a_word() {
+        assert_eq!(short("hola mundo bonito", 12), "hola mundo…");
+        assert_eq!(short("corto", 12), "corto");
+    }
+
+    #[test]
+    fn saved_and_session_round_trip() {
+        let song = Song {
+            video_id: "v".into(),
+            title: "T".into(),
+            artists: vec!["A".into(), "B".into()],
+            duration: Some(Duration::from_secs(90)),
+            thumbnail: Some("t".into()),
+            ..Song::default()
+        };
+        let back = saved_to_song(&song_to_saved(&song));
+        assert_eq!(back.artists, song.artists);
+        assert_eq!(back.duration, song.duration);
+        assert_eq!(session_to_song(&song_to_session(&song)), song);
     }
 }

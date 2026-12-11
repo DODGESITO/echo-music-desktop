@@ -31,6 +31,7 @@ fn main() {
             headers: stream.headers,
             content_length: stream.content_length,
             duration: stream.duration.or(song.duration),
+            start_at: None,
         },
     );
     let mut started = false;

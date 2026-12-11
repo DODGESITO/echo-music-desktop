@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 ytmusic.workspace = true
 audio.workspace = true
+store.workspace = true
 ureq.workspace = true
 log.workspace = true
 # Software renderer only: it uses about a third of the memory of the OpenGL one,

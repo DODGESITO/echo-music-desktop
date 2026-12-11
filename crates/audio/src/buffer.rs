@@ -21,6 +21,8 @@ pub struct StreamRequest {
     pub content_length: u64,
     /// Length of the song, used for the progress bar (the stream itself may not say).
     pub duration: Option<Duration>,
+    /// Where to start (to resume a song); `None` plays from the beginning.
+    pub start_at: Option<Duration>,
 }
 
 #[derive(Default)]
