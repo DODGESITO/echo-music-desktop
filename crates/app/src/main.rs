@@ -3,6 +3,7 @@
 
 mod account;
 mod art;
+mod desktop;
 mod login;
 mod lyrics_view;
 mod menu;
@@ -106,6 +107,9 @@ struct App {
     menu: Option<menu::MenuTarget>,
     /// Playlist ids in the "add to playlist" window, in order.
     picker_ids: Vec<String>,
+
+    /// Tray, media panel and other Windows integration.
+    desktop: desktop::Desktop,
 }
 
 thread_local! {
@@ -130,6 +134,25 @@ fn later(f: impl FnOnce(&mut App, &AppWindow) + Send + 'static) {
 }
 
 fn main() {
+    let start_hidden = std::env::args().any(|a| a == desktop::startup::MINIMIZED_ARG);
+    // Already open (maybe hidden in the tray): show that one instead of opening a second copy.
+    let only_copy = desktop::single::acquire(!start_hidden, || {
+        let _ = slint::invoke_from_event_loop(|| {
+            with_app(desktop::show_window);
+        });
+    });
+    if !only_copy {
+        return;
+    }
+    // The mini player and island are created as quiet popups (see desktop::native).
+    #[cfg(windows)]
+    if let Err(e) = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_window_attributes_hook(desktop::native::adjust_attributes)
+        .select()
+    {
+        log::warn!("window backend: {e}");
+    }
     let locale = Locale::from_tag(&sys_locale::get_locale().unwrap_or_else(|| "es-US".into()));
     let agent = http_agent();
     let engine = match AudioEngine::new(agent.clone()) {
@@ -195,6 +218,7 @@ fn main() {
             lyrics: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
+            desktop: Default::default(),
         })
     });
 
@@ -221,13 +245,17 @@ fn main() {
     if let Ok(spec) = std::env::var("ECHO_MUSIC_OPEN") {
         with_app(|app, ui| open_spec(app, ui, &spec));
     }
-    ui.show().expect("show window");
+    if !start_hidden {
+        ui.show().expect("show window");
+    }
     // Set after showing: before that, the window system picks its own first size.
     ui.window().set_size(slint::LogicalSize::new(
         width.clamp(900, 3840) as f32,
         height.clamp(600, 2160) as f32,
     ));
-    slint::run_event_loop().expect("run event loop");
+    with_app(|app, ui| desktop::init(app, ui, !start_hidden));
+    // Keeps running with the window hidden in the tray, until "Salir".
+    slint::run_event_loop_until_quit().expect("run event loop");
 
     with_app(|app, _| {
         save_session(app);
@@ -239,6 +267,12 @@ fn main() {
 }
 
 fn wire_callbacks(ui: &AppWindow) {
+    ui.on_system_options_changed(|| {
+        with_app(desktop::options_changed);
+    });
+    ui.on_shortcut(|name| {
+        with_app(|app, ui| desktop::shortcut(app, ui, &name));
+    });
     ui.on_song_menu(|key, index, x, y| {
         with_app(|app, ui| menu::open(app, ui, &key, index.max(0) as usize, x, y));
     });
@@ -1119,6 +1153,7 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     ui.set_playing(playing);
     ui.global::<Player>().set_playing(playing);
     ui.set_loading(status.state == PlaybackState::Loading);
+    desktop::sync(app, ui);
     // A restored song shows its saved spot until it is played.
     if app.resume.is_some() {
         return;

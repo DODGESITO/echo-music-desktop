@@ -33,6 +33,8 @@ struct Cache {
     pending: HashSet<String>,
     failed: HashSet<String>,
     refresh_scheduled: bool,
+    /// Other windows (mini player, island) to redraw when covers arrive, by name.
+    others: HashMap<&'static str, Box<dyn Fn()>>,
 }
 
 thread_local! {
@@ -68,14 +70,25 @@ pub fn init(ui: &AppWindow, agent: ureq::Agent) {
             pending: HashSet::new(),
             failed: HashSet::new(),
             refresh_scheduled: false,
+            others: HashMap::new(),
         })
     });
     ui.global::<Art>()
         .on_get(|url, _revision| get(url.as_str()));
 }
 
+/// Lets another window show covers: `refresh` is called (on the UI thread) when new ones
+/// arrive. A second call with the same `name` replaces the first.
+pub fn add_window(name: &'static str, refresh: impl Fn() + 'static) {
+    CACHE.with(|c| {
+        if let Some(cache) = c.borrow_mut().as_mut() {
+            cache.others.insert(name, Box::new(refresh));
+        }
+    });
+}
+
 /// The cover for `url`, or an empty image while it downloads.
-fn get(url: &str) -> Image {
+pub fn get(url: &str) -> Image {
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
         let Some(cache) = c.as_mut() else {
@@ -138,6 +151,13 @@ fn delivered(url: String, pixels: Option<Pixels>) {
                 let art = ui.global::<Art>();
                 art.set_revision(art.get_revision().wrapping_add(1));
             }
+            CACHE.with(|c| {
+                if let Some(cache) = c.borrow().as_ref() {
+                    for refresh in cache.others.values() {
+                        refresh();
+                    }
+                }
+            });
         });
     }
 }

@@ -54,6 +54,17 @@ export component SettingsPage inherits ScrollView {
     in property <bool> tr-has-key;
     in property <string> tr-status;
     callback lyrics-options-changed;
+
+    // Ventana y sistema
+    in-out property <bool> sys-tray;
+    in-out property <bool> sys-startup;
+    in property <bool> sys-startup-supported;
+    in-out property <bool> sys-start-minimized;
+    in-out property <bool> sys-island;
+    in-out property <bool> sys-island-fullscreen;
+    in-out property <bool> sys-island-idle;
+    in-out property <bool> sys-discord;
+    callback system-options-changed;
     // Service, language, model and a new key ("" keeps the saved one).
     callback save-translation(int, string, string, string);
     callback clear-translation-key;
@@ -326,9 +337,115 @@ export component SettingsPage inherits ScrollView {
             }
         }
         Section {
+            title: "VENTANA Y SISTEMA";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Cerrar a la bandeja"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Al cerrar la ventana, Echo Music sigue sonando junto al reloj. Para salir, usa el menú del icono."; }
+                }
+                Switch {
+                    checked <=> root.sys-tray;
+                    toggled => { root.system-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Iniciar con Windows"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Abre Echo Music al encender la PC."; }
+                }
+                Switch {
+                    enabled: root.sys-startup-supported;
+                    checked <=> root.sys-startup;
+                    toggled => { root.system-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Iniciar en la bandeja"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Al iniciar con Windows, no muestra la ventana."; }
+                }
+                Switch {
+                    enabled: root.sys-startup && root.sys-startup-supported;
+                    checked <=> root.sys-start-minimized;
+                    toggled => { root.system-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Isla dinámica"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Una píldora arriba de la pantalla con la canción; al pasar el mouse muestra los controles."; }
+                }
+                Switch {
+                    checked <=> root.sys-island;
+                    toggled => { root.system-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Ocultar la isla en pantalla completa"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Mientras juegas o ves un video en pantalla completa."; }
+                }
+                Switch {
+                    enabled: root.sys-island;
+                    checked <=> root.sys-island-fullscreen;
+                    toggled => { root.system-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Mostrar la isla sin música"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Muestra la hora cuando no suena nada."; }
+                }
+                Switch {
+                    enabled: root.sys-island;
+                    checked <=> root.sys-island-idle;
+                    toggled => { root.system-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Estado en Discord"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Muestra en tu perfil de Discord lo que escuchas, si Discord está abierto."; }
+                }
+                Switch {
+                    checked <=> root.sys-discord;
+                    toggled => { root.system-options-changed(); }
+                }
+            }
+            if !root.sys-startup-supported: Note {
+                text: "\"Iniciar con Windows\" funciona en la versión instalada.";
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            Text { text: "Atajos de teclado"; color: Theme.text; font-size: 14px; }
+            Note {
+                text: "Espacio: reproducir o pausar · ← →: 5 s atrás o adelante · ↑ ↓: volumen · M: silencio · N / P: siguiente o anterior · L: me gusta · S: aleatorio · R: repetir · Ctrl+F: buscar · Ctrl+M: mini reproductor · Ctrl+W: ocultar · Ctrl+Q: salir · Esc: cerrar paneles. Las letras no funcionan mientras escribes en un campo.";
+            }
+        }
+        Section {
             title: "ACERCA DE";
             Note {
-                text: "Echo Music para Windows, versión de prueba en Rust (Fase 3).";
+                text: "Echo Music para Windows, versión de prueba en Rust (Fase 4).";
             }
         }
     }

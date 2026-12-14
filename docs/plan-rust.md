@@ -1,6 +1,6 @@
 # Plan de trabajo: Echo Music para PC en Rust + Slint
 
-Estado: **aprobado el 2026-12-10**. Fases 0 a 3 terminadas el mismo día (ver "Avance").
+Estado: **aprobado el 2026-12-10**. Fases 0 a 3 terminadas el 2026-12-10 y la 4 el 2026-12-14 (ver "Avance").
 
 ## Objetivo
 
@@ -122,6 +122,18 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 - Mediciones: **~57 MB de RAM** reproduciendo con la letra abierta. El programa pasó de ~20 MB a **~69 MB** por el diccionario japonés (elegido así a propósito).
 - Conocido: Paxsenix responde 403 (Cloudflare) y se salta; los demás proveedores lo cubren.
 - No probado aún con clics reales: el inicio de sesión (lo hace el usuario), la traducción con una clave real y añadir a una playlist de YouTube Music.
+
+### Fase 4 (2026-12-14)
+- Bandeja del sistema con menú (reproducir, siguiente, anterior, mini reproductor, mostrar u ocultar, salir). Al cerrar la ventana sigue sonando ahí, si "Cerrar a la bandeja" está activado.
+- Una sola copia a la vez: abrirla otra vez muestra la que ya estaba abierta (mismo puerto y protocolo que la versión Kotlin). "Iniciar con Windows" usa el mismo valor del registro que Kotlin y solo se activa en la versión instalada.
+- Panel multimedia de Windows con título, artista, carátula y progreso. Desde ahí funcionan pausa, siguiente y adelantar, y también las teclas multimedia, aun con la ventana oculta.
+- Botones ⏮ ⏯ ⏭ en la vista previa de la barra de tareas.
+- Atajos de teclado: espacio, flechas, M, N, P, L, S, R, Ctrl+F/M/W/Q y Esc. Solo usan teclas que nadie más tomó, así que escribir en un campo no los activa (probado).
+- Mini reproductor e isla dinámica (cerrada, una píldora arriba con la canción; abierta al pasar el mouse, con carátula, progreso y controles). Aparecen sin quitar el foco al juego o programa que tengas al frente, y la isla se oculta sola con un programa en pantalla completa.
+- Estado "Escuchando" en Discord, con el mismo id de app que Kotlin (se puede apagar).
+- Sección "Ventana y sistema" en Ajustes con todas estas opciones.
+- Mediciones: **60–66 MB de RAM** reproduciendo con la isla, **~77 MB** con isla y mini reproductor abiertos; 0,1 % de CPU.
+- Pendiente de probar con clics reales: la bandeja, los botones de la barra de tareas, pasar el mouse sobre la isla, arrastrar el mini reproductor y Discord (en las pruebas se apagó para no publicar nada en tu perfil).
 
 ## Qué necesitaba aprobación (aprobado)
 

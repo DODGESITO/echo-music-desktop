@@ -1,0 +1,57 @@
+// Icon and menu in the notification area. Port of the Kotlin tray menu.
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("../../../assets/icon.png");
+    tooltip: root.song != "" ? root.song + " • Echo Music" : "Echo Music";
+    in property <string> song;
+    in property <bool> playing;
+    in property <bool> has-song;
+    in property <bool> window-visible;
+    in property <bool> mini-open;
+    callback show-window;
+    callback toggle-play;
+    callback next;
+    callback previous;
+    callback toggle-mini;
+    callback toggle-window;
+    callback quit;
+    clicked => { root.show-window(); }
+    Menu {
+        MenuItem {
+            title: "Echo Music";
+            enabled: false;
+        }
+        MenuSeparator { }
+        if root.song != "": MenuItem {
+            title: "♪ " + root.song;
+            enabled: false;
+        }
+        MenuItem {
+            title: root.playing ? "Pausar" : "Reproducir";
+            enabled: root.has-song;
+            activated => { root.toggle-play(); }
+        }
+        MenuItem {
+            title: "Siguiente";
+            enabled: root.has-song;
+            activated => { root.next(); }
+        }
+        MenuItem {
+            title: "Anterior";
+            enabled: root.has-song;
+            activated => { root.previous(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: root.mini-open ? "Cerrar mini reproductor" : "Mini reproductor";
+            activated => { root.toggle-mini(); }
+        }
+        MenuItem {
+            title: root.window-visible ? "Ocultar ventana" : "Mostrar ventana";
+            activated => { root.toggle-window(); }
+        }
+        MenuItem {
+            title: "Salir de Echo Music";
+            activated => { root.quit(); }
+        }
+    }
+}

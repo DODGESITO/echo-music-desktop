@@ -1,11 +1,13 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
+import { Tray } from "tray.slint";
+import { MiniPlayer, Island } from "popups.slint";
 import { SongMenu, MenuEntry } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
-export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData }
+export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData, Tray, MiniPlayer, Island }
 
 // Pages in the sidebar, in order. SEARCH has no sidebar entry.
 export enum Page { home, explore, library, settings, search, detail }
@@ -565,6 +567,15 @@ export component AppWindow inherits Window {
     in property <bool> tr-has-key;
     in property <string> tr-status;
     callback lyrics-options-changed;
+    in-out property <bool> sys-tray;
+    in-out property <bool> sys-startup;
+    in-out property <bool> sys-start-minimized;
+    in-out property <bool> sys-island;
+    in-out property <bool> sys-island-fullscreen;
+    in-out property <bool> sys-island-idle;
+    in-out property <bool> sys-discord;
+    in property <bool> sys-startup-supported;
+    callback system-options-changed;
     callback save-translation(int, string, string, string);
     callback clear-translation-key;
 
@@ -589,382 +600,482 @@ export component AppWindow inherits Window {
     callback toggle-shuffle;
     callback cycle-repeat;
     pure callback format-time(float) -> string;
+    // Keyboard shortcuts the Rust side handles ("toggle", "next", "hide", ...).
+    callback shortcut(string);
 
     changed page => { root.page-shown(root.page); }
 
-    VerticalLayout {
-        HorizontalLayout {
-            Sidebar {
-                page <=> root.page;
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                // Top bar
-                HorizontalLayout {
-                    padding: 20px;
-                    padding-bottom: 8px;
-                    spacing: 8px;
-                    if root.can-back: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            icon: Icons.back;
-                            clicked => { root.go-back(); }
-                        }
-                    }
-                    SearchField {
-                        horizontal-stretch: 1;
-                        max-width: 560px;
-                        text <=> root.query;
-                        placeholder: "Busca canciones, artistas o álbumes";
-                        accepted(text) => {
-                            root.page = Page.search;
-                            root.search(text);
-                        }
-                    }
-                    // Lets the window grow past the search field's maximum width.
-                    Rectangle {
-                        horizontal-stretch: 1;
-                    }
+    keys := FocusScope {
+        init => { self.focus(); }
+        // Only keys nobody else used reach here: typing in a text field never triggers these.
+        key-pressed(event) => {
+            if (event.modifiers.control) {
+                if (event.text == "f" || event.text == "F") {
+                    search-field.focus-input();
+                    return accept;
                 }
-                // Content
-                Rectangle {
-                    vertical-stretch: 1;
-                    if root.page == Page.search: VerticalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
+                if (event.text == "w" || event.text == "W") {
+                    root.shortcut("hide");
+                    return accept;
+                }
+                if (event.text == "m" || event.text == "M") {
+                    root.shortcut("mini");
+                    return accept;
+                }
+                if (event.text == "q" || event.text == "Q") {
+                    root.shortcut("quit");
+                    return accept;
+                }
+                return reject;
+            }
+            if (event.modifiers.alt || event.modifiers.meta) {
+                return reject;
+            }
+            if (event.text == Key.Escape) {
+                if (root.picker-open) {
+                    root.picker-open = false;
+                } else if (root.menu-open) {
+                    root.menu-open = false;
+                } else if (root.lyrics-open) {
+                    root.lyrics-open = false;
+                    root.lyrics-shown(false);
+                } else if (root.queue-open) {
+                    root.queue-open = false;
+                }
+                self.focus();
+                return accept;
+            }
+            if (event.text == " ") {
+                root.shortcut("toggle");
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.shortcut("forward");
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                root.shortcut("rewind");
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.shortcut("louder");
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.shortcut("quieter");
+                return accept;
+            }
+            if (event.text == "m" || event.text == "M") {
+                root.shortcut("mute");
+                return accept;
+            }
+            if (event.text == "n" || event.text == "N") {
+                root.next();
+                return accept;
+            }
+            if (event.text == "p" || event.text == "P") {
+                root.previous();
+                return accept;
+            }
+            if (event.text == "l" || event.text == "L") {
+                root.toggle-like();
+                return accept;
+            }
+            if (event.text == "s" || event.text == "S") {
+                root.toggle-shuffle();
+                return accept;
+            }
+            if (event.text == "r" || event.text == "R") {
+                root.cycle-repeat();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                Sidebar {
+                    page <=> root.page;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    // Top bar
+                    HorizontalLayout {
+                        padding: 20px;
+                        padding-bottom: 8px;
                         spacing: 8px;
-                        Text {
-                            text: root.results-title;
-                            color: Theme.text;
-                            font-size: 22px;
-                            font-weight: 700;
-                        }
-                        if root.searching || root.search-message != "": Text {
-                            text: root.searching ? "Buscando…" : root.search-message;
-                            color: Theme.text-secondary;
-                            font-size: 14px;
-                        }
-                        ListView {
-                            vertical-stretch: 1;
-                            for song[i] in root.results: SongItem {
-                                song: song;
-                                number: i + 1;
-                                clicked => { root.play-list("search", i); }
-                                menu(x, y) => { root.song-menu("search", i, x, y); }
+                        if root.can-back: VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                icon: Icons.back;
+                                clicked => { root.go-back(); }
                             }
                         }
+                        search-field := SearchField {
+                            horizontal-stretch: 1;
+                            max-width: 560px;
+                            text <=> root.query;
+                            placeholder: "Busca canciones, artistas o álbumes";
+                            accepted(text) => {
+                                root.page = Page.search;
+                                root.search(text);
+                                // Back to the shortcuts (space plays, not types).
+                                keys.focus();
+                            }
+                        }
+                        // Lets the window grow past the search field's maximum width.
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
                     }
-                    if root.page == Page.home && root.home.length > 0: ShelvesPage {
-                        title: "Inicio";
-                        shelves: root.home;
-                        prefix: "home";
-                        open-card(card) => { root.open-card(card); }
-                        play(key, i) => { root.play-list(key, i); }
-                    }
-                    if root.page == Page.home && root.home.length == 0: Status {
-                        loading: root.home-loading;
-                        message: root.home-message;
-                        retry => { root.retry(); }
-                    }
-                    if root.page == Page.explore && root.explore.length > 0: ShelvesPage {
-                        title: "Explorar";
-                        shelves: root.explore;
-                        prefix: "explore";
-                        open-card(card) => { root.open-card(card); }
-                        play(key, i) => { root.play-list(key, i); }
-                    }
-                    if root.page == Page.explore && root.explore.length == 0: Status {
-                        loading: root.explore-loading;
-                        message: root.explore-message;
-                        retry => { root.retry(); }
-                    }
-                    if root.page == Page.detail && (root.detail-loading || root.detail-message != ""): Status {
-                        loading: root.detail-loading;
-                        message: root.detail-message;
-                        retry => { root.retry(); }
-                    }
-                    // Category: shelves only.
-                    if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && root.detail-is-category: ShelvesPage {
-                        title: root.detail.title;
-                        shelves: root.detail-shelves;
-                        prefix: "detail";
-                        open-card(card) => { root.open-card(card); }
-                        play(key, i) => { root.play-list(key, i); }
-                    }
-                    // Artist: header, top songs and shelves in one scroll.
-                    if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && !root.detail-is-category && root.detail-shelves.length > 0 && root.detail-songs.length <= 100: ScrollView {
-                        VerticalLayout {
-                            padding: 20px;
-                            padding-top: 8px;
-                            spacing: 12px;
+                    // Content
+                    Rectangle {
+                        vertical-stretch: 1;
+                        if root.page == Page.search: VerticalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 8px;
+                            Text {
+                                text: root.results-title;
+                                color: Theme.text;
+                                font-size: 22px;
+                                font-weight: 700;
+                            }
+                            if root.searching || root.search-message != "": Text {
+                                text: root.searching ? "Buscando…" : root.search-message;
+                                color: Theme.text-secondary;
+                                font-size: 14px;
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for song[i] in root.results: SongItem {
+                                    song: song;
+                                    number: i + 1;
+                                    clicked => { root.play-list("search", i); }
+                                    menu(x, y) => { root.song-menu("search", i, x, y); }
+                                }
+                            }
+                        }
+                        if root.page == Page.home && root.home.length > 0: ShelvesPage {
+                            title: "Inicio";
+                            shelves: root.home;
+                            prefix: "home";
+                            open-card(card) => { root.open-card(card); }
+                            play(key, i) => { root.play-list(key, i); }
+                        }
+                        if root.page == Page.home && root.home.length == 0: Status {
+                            loading: root.home-loading;
+                            message: root.home-message;
+                            retry => { root.retry(); }
+                        }
+                        if root.page == Page.explore && root.explore.length > 0: ShelvesPage {
+                            title: "Explorar";
+                            shelves: root.explore;
+                            prefix: "explore";
+                            open-card(card) => { root.open-card(card); }
+                            play(key, i) => { root.play-list(key, i); }
+                        }
+                        if root.page == Page.explore && root.explore.length == 0: Status {
+                            loading: root.explore-loading;
+                            message: root.explore-message;
+                            retry => { root.retry(); }
+                        }
+                        if root.page == Page.detail && (root.detail-loading || root.detail-message != ""): Status {
+                            loading: root.detail-loading;
+                            message: root.detail-message;
+                            retry => { root.retry(); }
+                        }
+                        // Category: shelves only.
+                        if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && root.detail-is-category: ShelvesPage {
+                            title: root.detail.title;
+                            shelves: root.detail-shelves;
+                            prefix: "detail";
+                            open-card(card) => { root.open-card(card); }
+                            play(key, i) => { root.play-list(key, i); }
+                        }
+                        // Artist: header, top songs and shelves in one scroll.
+                        if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && !root.detail-is-category && root.detail-shelves.length > 0 && root.detail-songs.length <= 100: ScrollView {
+                            VerticalLayout {
+                                padding: 20px;
+                                padding-top: 8px;
+                                spacing: 12px;
+                                DetailHeader {
+                                    detail: root.detail;
+                                    has-songs: root.detail-songs.length > 0;
+                                    play-all(shuffle) => { root.play-detail(shuffle); }
+                                    radio => { root.detail-radio(); }
+                                }
+                                if root.detail-songs.length > 0: Text {
+                                    text: root.detail-songs-title;
+                                    color: Theme.text;
+                                    font-size: 20px;
+                                    font-weight: 700;
+                                }
+                                VerticalLayout {
+                                    for song[i] in root.detail-songs: SongItem {
+                                        song: song;
+                                        number: i + 1;
+                                        clicked => { root.play-list("detail", i); }
+                                    menu(x, y) => { root.song-menu("detail", i, x, y); }
+                                    }
+                                }
+                                Rectangle { height: 12px; }
+                                for shelf[i] in root.detail-shelves: ShelfView {
+                                    shelf: shelf;
+                                    key: "detail/" + i;
+                                    open-card(card) => { root.open-card(card); }
+                                    play(key, index) => { root.play-list(key, index); }
+                                }
+                            }
+                        }
+                        // Album and playlist: fixed header, long song list.
+                        if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && !root.detail-is-category && (root.detail-shelves.length == 0 || root.detail-songs.length > 100): VerticalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 16px;
                             DetailHeader {
                                 detail: root.detail;
                                 has-songs: root.detail-songs.length > 0;
                                 play-all(shuffle) => { root.play-detail(shuffle); }
                                 radio => { root.detail-radio(); }
                             }
-                            if root.detail-songs.length > 0: Text {
-                                text: root.detail-songs-title;
-                                color: Theme.text;
-                                font-size: 20px;
-                                font-weight: 700;
-                            }
-                            VerticalLayout {
-                                for song[i] in root.detail-songs: SongItem {
-                                    song: song;
-                                    number: i + 1;
-                                    clicked => { root.play-list("detail", i); }
-                                menu(x, y) => { root.song-menu("detail", i, x, y); }
-                                }
-                            }
-                            Rectangle { height: 12px; }
-                            for shelf[i] in root.detail-shelves: ShelfView {
-                                shelf: shelf;
-                                key: "detail/" + i;
-                                open-card(card) => { root.open-card(card); }
-                                play(key, index) => { root.play-list(key, index); }
-                            }
-                        }
-                    }
-                    // Album and playlist: fixed header, long song list.
-                    if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && !root.detail-is-category && (root.detail-shelves.length == 0 || root.detail-songs.length > 100): VerticalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        spacing: 16px;
-                        DetailHeader {
-                            detail: root.detail;
-                            has-songs: root.detail-songs.length > 0;
-                            play-all(shuffle) => { root.play-detail(shuffle); }
-                            radio => { root.detail-radio(); }
-                        }
-                        if root.detail-songs.length == 0: Text {
-                            text: "No hay canciones.";
-                            color: Theme.text-secondary;
-                        }
-                        ListView {
-                            vertical-stretch: 1;
-                            for song[i] in root.detail-songs: SongItem {
-                                song: song;
-                                number: i + 1;
-                                clicked => { root.play-list("detail", i); }
-                                menu(x, y) => { root.song-menu("detail", i, x, y); }
-                            }
-                        }
-                    }
-                    if root.page == Page.library: VerticalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        padding-top: 8px;
-                        spacing: 14px;
-                        PageTitle { text: "Biblioteca"; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Chip {
-                                text: "Favoritos";
-                                selected: root.library-tab == 0;
-                                clicked => { root.library-tab = 0; root.library-tab-changed(0); }
-                            }
-                            Chip {
-                                text: "Historial";
-                                selected: root.library-tab == 1;
-                                clicked => { root.library-tab = 1; root.library-tab-changed(1); }
-                            }
-                            Chip {
-                                text: "Playlists";
-                                selected: root.library-tab == 2;
-                                clicked => { root.library-tab = 2; root.library-tab-changed(2); }
-                            }
-                        }
-                        if root.library-tab < 2 && root.library-songs.length > 0: HorizontalLayout {
-                            alignment: start;
-                            spacing: 10px;
-                            PillButton {
-                                text: "Reproducir";
-                                icon: Icons.play;
-                                primary: true;
-                                clicked => { root.play-list("library", 0); }
-                            }
-                        }
-                        if root.library-tab < 2 && root.library-songs.length == 0: Text {
-                            text: root.library-tab == 0 ? "Aún no tienes favoritos. Toca el corazón en el reproductor para guardar una canción." : "Aquí aparecerán las canciones que escuches.";
-                            color: Theme.text-secondary;
-                            wrap: word-wrap;
-                        }
-                        if root.library-tab < 2: ListView {
-                            vertical-stretch: 1;
-                            for song[i] in root.library-songs: SongItem {
-                                song: song;
-                                number: i + 1;
-                                clicked => { root.play-list("library", i); }
-                                menu(x, y) => { root.song-menu("library", i, x, y); }
-                            }
-                        }
-                        if root.library-tab == 2 && root.library-playlists.length == 0: Text {
-                            text: "No tienes playlists guardadas.";
-                            color: Theme.text-secondary;
-                        }
-                        if root.library-tab == 2: ListView {
-                            vertical-stretch: 1;
-                            for playlist[i] in root.library-playlists: SongItem {
-                                song: playlist;
-                                show-number: false;
-                                has-menu: false;
-                                clicked => { root.open-playlist(i); }
-                            }
-                        }
-                    }
-                    if root.page == Page.settings: SettingsPage {
-                        account-state: root.account-state;
-                        account-name: root.account-name;
-                        account-email: root.account-email;
-                        account-avatar: root.account-avatar;
-                        account-status: root.account-status;
-                        syncing: root.syncing;
-                        can-browser-login: root.can-browser-login;
-                        login-browser => { root.login-browser(); }
-                        login-cancel => { root.login-cancel(); }
-                        login-cookie(c) => { root.login-cookie(c); }
-                        logout => { root.logout(); }
-                        sync-now => { root.sync-now(); }
-                        lyrics-romanize <=> root.lyrics-romanize;
-                        lyrics-auto-translate <=> root.lyrics-auto-translate;
-                        tr-services: root.tr-services;
-                        tr-service <=> root.tr-service;
-                        tr-language <=> root.tr-language;
-                        tr-model <=> root.tr-model;
-                        tr-has-key: root.tr-has-key;
-                        tr-status: root.tr-status;
-                        lyrics-options-changed => { root.lyrics-options-changed(); }
-                        save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
-                        clear-translation-key => { root.clear-translation-key(); }
-                    }
-                    // Queue drawer
-                    if root.queue-open: Rectangle {
-                        x: parent.width - self.width;
-                        width: 360px;
-                        background: Theme.surface;
-                        Rectangle {
-                            x: 0;
-                            width: 1px;
-                            background: Theme.border;
-                        }
-                        TouchArea { }
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 8px;
-                            HorizontalLayout {
-                                Text {
-                                    text: "Cola";
-                                    color: Theme.text;
-                                    font-size: 18px;
-                                    font-weight: 700;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                                IconButton {
-                                    icon: Icons.close;
-                                    clicked => { root.queue-open = false; }
-                                }
-                            }
-                            if root.queue.length == 0: Text {
-                                text: "La cola está vacía.";
+                            if root.detail-songs.length == 0: Text {
+                                text: "No hay canciones.";
                                 color: Theme.text-secondary;
                             }
                             ListView {
                                 vertical-stretch: 1;
-                                for song[i] in root.queue: SongItem {
+                                for song[i] in root.detail-songs: SongItem {
                                     song: song;
                                     number: i + 1;
-                                    clicked => { root.play-list("queue", i); }
-                                menu(x, y) => { root.song-menu("queue", i, x, y); }
+                                    clicked => { root.play-list("detail", i); }
+                                    menu(x, y) => { root.song-menu("detail", i, x, y); }
                                 }
                             }
                         }
-                    }
-                    if root.lyrics-open: LyricsPanel {
-                        x: parent.width - self.width;
-                        width: min(440px, parent.width * 0.6);
-                        lines: root.lyric-lines;
-                        current: root.lyric-current;
-                        synced: root.lyric-synced;
-                        status: root.lyric-status;
-                        provider: root.lyric-provider;
-                        providers: root.lyric-providers;
-                        can-translate: root.lyric-can-translate;
-                        translate-on: root.lyric-translate-on;
-                        can-romanize: root.lyric-can-romanize;
-                        romanize-on: root.lyric-romanize-on;
-                        seek-to(ms) => { root.lyric-seek(ms); }
-                        pick-provider(i) => { root.lyric-pick-provider(i); }
-                        toggle-translate => { root.lyric-toggle-translate(); }
-                        toggle-romanize => { root.lyric-toggle-romanize(); }
-                        close => {
-                            root.lyrics-open = false;
-                            root.lyrics-shown(false);
+                        if root.page == Page.library: VerticalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 8px;
+                            spacing: 14px;
+                            PageTitle { text: "Biblioteca"; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Chip {
+                                    text: "Favoritos";
+                                    selected: root.library-tab == 0;
+                                    clicked => { root.library-tab = 0; root.library-tab-changed(0); }
+                                }
+                                Chip {
+                                    text: "Historial";
+                                    selected: root.library-tab == 1;
+                                    clicked => { root.library-tab = 1; root.library-tab-changed(1); }
+                                }
+                                Chip {
+                                    text: "Playlists";
+                                    selected: root.library-tab == 2;
+                                    clicked => { root.library-tab = 2; root.library-tab-changed(2); }
+                                }
+                            }
+                            if root.library-tab < 2 && root.library-songs.length > 0: HorizontalLayout {
+                                alignment: start;
+                                spacing: 10px;
+                                PillButton {
+                                    text: "Reproducir";
+                                    icon: Icons.play;
+                                    primary: true;
+                                    clicked => { root.play-list("library", 0); }
+                                }
+                            }
+                            if root.library-tab < 2 && root.library-songs.length == 0: Text {
+                                text: root.library-tab == 0 ? "Aún no tienes favoritos. Toca el corazón en el reproductor para guardar una canción." : "Aquí aparecerán las canciones que escuches.";
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            if root.library-tab < 2: ListView {
+                                vertical-stretch: 1;
+                                for song[i] in root.library-songs: SongItem {
+                                    song: song;
+                                    number: i + 1;
+                                    clicked => { root.play-list("library", i); }
+                                    menu(x, y) => { root.song-menu("library", i, x, y); }
+                                }
+                            }
+                            if root.library-tab == 2 && root.library-playlists.length == 0: Text {
+                                text: "No tienes playlists guardadas.";
+                                color: Theme.text-secondary;
+                            }
+                            if root.library-tab == 2: ListView {
+                                vertical-stretch: 1;
+                                for playlist[i] in root.library-playlists: SongItem {
+                                    song: playlist;
+                                    show-number: false;
+                                    has-menu: false;
+                                    clicked => { root.open-playlist(i); }
+                                }
+                            }
+                        }
+                        if root.page == Page.settings: SettingsPage {
+                            account-state: root.account-state;
+                            account-name: root.account-name;
+                            account-email: root.account-email;
+                            account-avatar: root.account-avatar;
+                            account-status: root.account-status;
+                            syncing: root.syncing;
+                            can-browser-login: root.can-browser-login;
+                            login-browser => { root.login-browser(); }
+                            login-cancel => { root.login-cancel(); }
+                            login-cookie(c) => { root.login-cookie(c); }
+                            logout => { root.logout(); }
+                            sync-now => { root.sync-now(); }
+                            lyrics-romanize <=> root.lyrics-romanize;
+                            lyrics-auto-translate <=> root.lyrics-auto-translate;
+                            tr-services: root.tr-services;
+                            tr-service <=> root.tr-service;
+                            tr-language <=> root.tr-language;
+                            tr-model <=> root.tr-model;
+                            tr-has-key: root.tr-has-key;
+                            tr-status: root.tr-status;
+                            lyrics-options-changed => { root.lyrics-options-changed(); }
+                            sys-tray <=> root.sys-tray;
+                            sys-startup <=> root.sys-startup;
+                            sys-start-minimized <=> root.sys-start-minimized;
+                            sys-island <=> root.sys-island;
+                            sys-island-fullscreen <=> root.sys-island-fullscreen;
+                            sys-island-idle <=> root.sys-island-idle;
+                            sys-discord <=> root.sys-discord;
+                            sys-startup-supported: root.sys-startup-supported;
+                            system-options-changed => { root.system-options-changed(); }
+                            save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
+                            clear-translation-key => { root.clear-translation-key(); }
+                        }
+                        // Queue drawer
+                        if root.queue-open: Rectangle {
+                            x: parent.width - self.width;
+                            width: 360px;
+                            background: Theme.surface;
+                            Rectangle {
+                                x: 0;
+                                width: 1px;
+                                background: Theme.border;
+                            }
+                            TouchArea { }
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    Text {
+                                        text: "Cola";
+                                        color: Theme.text;
+                                        font-size: 18px;
+                                        font-weight: 700;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                    }
+                                    IconButton {
+                                        icon: Icons.close;
+                                        clicked => { root.queue-open = false; }
+                                    }
+                                }
+                                if root.queue.length == 0: Text {
+                                    text: "La cola está vacía.";
+                                    color: Theme.text-secondary;
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for song[i] in root.queue: SongItem {
+                                        song: song;
+                                        number: i + 1;
+                                        clicked => { root.play-list("queue", i); }
+                                    menu(x, y) => { root.song-menu("queue", i, x, y); }
+                                    }
+                                }
+                            }
+                        }
+                        if root.lyrics-open: LyricsPanel {
+                            x: parent.width - self.width;
+                            width: min(440px, parent.width * 0.6);
+                            lines: root.lyric-lines;
+                            current: root.lyric-current;
+                            synced: root.lyric-synced;
+                            status: root.lyric-status;
+                            provider: root.lyric-provider;
+                            providers: root.lyric-providers;
+                            can-translate: root.lyric-can-translate;
+                            translate-on: root.lyric-translate-on;
+                            can-romanize: root.lyric-can-romanize;
+                            romanize-on: root.lyric-romanize-on;
+                            seek-to(ms) => { root.lyric-seek(ms); }
+                            pick-provider(i) => { root.lyric-pick-provider(i); }
+                            toggle-translate => { root.lyric-toggle-translate(); }
+                            toggle-romanize => { root.lyric-toggle-romanize(); }
+                            close => {
+                                root.lyrics-open = false;
+                                root.lyrics-shown(false);
+                            }
+                        }
+                        if root.toast != "": Rectangle {
+                            y: parent.height - self.height - 16px;
+                            x: (parent.width - self.width) / 2;
+                            width: min(parent.width - 40px, toast-text.preferred-width + 32px);
+                            height: 40px;
+                            border-radius: 10px;
+                            background: Theme.surface-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            toast-text := Text {
+                                text: root.toast;
+                                color: Theme.text;
+                                font-size: 13px;
+                                overflow: elide;
+                                width: parent.width - 32px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
                         }
                     }
-                    if root.toast != "": Rectangle {
-                        y: parent.height - self.height - 16px;
-                        x: (parent.width - self.width) / 2;
-                        width: min(parent.width - 40px, toast-text.preferred-width + 32px);
-                        height: 40px;
-                        border-radius: 10px;
-                        background: Theme.surface-elevated;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        toast-text := Text {
-                            text: root.toast;
-                            color: Theme.text;
-                            font-size: 13px;
-                            overflow: elide;
-                            width: parent.width - 32px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                }
+            }
+            PlayerBar {
+                song: root.now;
+                has-song: root.has-song;
+                playing: root.playing;
+                loading: root.loading;
+                progress: root.progress;
+                position-text: root.position-text;
+                duration-text: root.duration-text;
+                can-previous: root.can-previous;
+                can-next: root.can-next;
+                liked: root.liked;
+                shuffle: root.shuffle;
+                repeat: root.repeat;
+                queue-open: root.queue-open;
+                lyrics-open: root.lyrics-open;
+                volume <=> root.volume;
+                toggle-play => { root.toggle-play(); }
+                previous => { root.previous(); }
+                next => { root.next(); }
+                seek(v) => { root.seek(v); }
+                volume-changed(v) => { root.volume-changed(v); }
+                toggle-like => { root.toggle-like(); }
+                toggle-shuffle => { root.toggle-shuffle(); }
+                cycle-repeat => { root.cycle-repeat(); }
+                toggle-queue => {
+                    root.queue-open = !root.queue-open;
+                    if (root.queue-open && root.lyrics-open) {
+                        root.lyrics-open = false;
+                        root.lyrics-shown(false);
                     }
                 }
-            }
-        }
-        PlayerBar {
-            song: root.now;
-            has-song: root.has-song;
-            playing: root.playing;
-            loading: root.loading;
-            progress: root.progress;
-            position-text: root.position-text;
-            duration-text: root.duration-text;
-            can-previous: root.can-previous;
-            can-next: root.can-next;
-            liked: root.liked;
-            shuffle: root.shuffle;
-            repeat: root.repeat;
-            queue-open: root.queue-open;
-            lyrics-open: root.lyrics-open;
-            volume <=> root.volume;
-            toggle-play => { root.toggle-play(); }
-            previous => { root.previous(); }
-            next => { root.next(); }
-            seek(v) => { root.seek(v); }
-            volume-changed(v) => { root.volume-changed(v); }
-            toggle-like => { root.toggle-like(); }
-            toggle-shuffle => { root.toggle-shuffle(); }
-            cycle-repeat => { root.cycle-repeat(); }
-            toggle-queue => {
-                root.queue-open = !root.queue-open;
-                if (root.queue-open && root.lyrics-open) {
-                    root.lyrics-open = false;
-                    root.lyrics-shown(false);
+                toggle-lyrics => {
+                    root.lyrics-open = !root.lyrics-open;
+                    if (root.lyrics-open) {
+                        root.queue-open = false;
+                    }
+                    root.lyrics-shown(root.lyrics-open);
                 }
+                format-time(v) => { return root.format-time(v); }
             }
-            toggle-lyrics => {
-                root.lyrics-open = !root.lyrics-open;
-                if (root.lyrics-open) {
-                    root.queue-open = false;
-                }
-                root.lyrics-shown(root.lyrics-open);
-            }
-            format-time(v) => { return root.format-time(v); }
         }
     }
     if root.menu-open: TouchArea {

@@ -53,6 +53,40 @@ pub struct TranslationSettings {
     pub api_key: String,
 }
 
+/// On/off options of the window and the system (Ajustes → Ventana y sistema).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flag {
+    /// Closing the window keeps playing in the tray.
+    MinimizeToTray,
+    /// When started with Windows, stay in the tray.
+    StartMinimized,
+    DynamicIsland,
+    /// Hide the island while a game or video is full screen.
+    IslandHideFullscreen,
+    /// Show the island (as a clock) when nothing is playing.
+    IslandShowIdle,
+    /// "Listening to" on Discord.
+    DiscordPresence,
+}
+
+impl Flag {
+    fn key(self) -> &'static str {
+        match self {
+            Flag::MinimizeToTray => "minimizeToTray",
+            Flag::StartMinimized => "startMinimized",
+            Flag::DynamicIsland => "dynamicIsland",
+            Flag::IslandHideFullscreen => "islandHideFullscreen",
+            Flag::IslandShowIdle => "islandShowIdle",
+            Flag::DiscordPresence => "discordPresence",
+        }
+    }
+
+    /// Same defaults as the Kotlin app.
+    fn default(self) -> bool {
+        true
+    }
+}
+
 pub struct Preferences {
     path: PathBuf,
     values: Map<String, Value>,
@@ -110,6 +144,26 @@ impl Preferences {
             self.f64_or("windowWidth", 1280.0) as u32,
             self.f64_or("windowHeight", 800.0) as u32,
         )
+    }
+
+    pub fn flag(&self, flag: Flag) -> bool {
+        self.bool_or(flag.key(), flag.default())
+    }
+
+    pub fn set_flag(&mut self, flag: Flag, on: bool) {
+        self.values.insert(flag.key().into(), Value::from(on));
+    }
+
+    /// Last place of the mini player on screen.
+    pub fn mini_player_position(&self) -> Option<(i32, i32)> {
+        let x = self.values.get("miniPlayerX")?.as_i64()?;
+        let y = self.values.get("miniPlayerY")?.as_i64()?;
+        Some((x as i32, y as i32))
+    }
+
+    pub fn set_mini_player_position(&mut self, x: i32, y: i32) {
+        self.values.insert("miniPlayerX".into(), Value::from(x));
+        self.values.insert("miniPlayerY".into(), Value::from(y));
     }
 
     pub fn set_volume(&mut self, volume: f32) {

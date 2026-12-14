@@ -1,0 +1,347 @@
+// Small always-on-top windows: the mini player and the dynamic island. Ports of the Kotlin
+// `MiniPlayerWindow` and `DynamicIslandWindow`. Rust sets their size, position and rounded shape.
+import { Theme, Icons, Art } from "theme.slint";
+import { Icon, IconButton, Artwork } from "widgets.slint";
+
+export { Art }
+
+component PlayButton inherits Rectangle {
+    in property <bool> playing;
+    in property <length> size: 40px;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent;
+    Icon {
+        d: root.playing ? Icons.pause : Icons.play;
+        size: root.size * 0.55;
+        tint: white;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MiniPlayer inherits Window {
+    title: "Echo Music";
+    icon: @image-url("../../../assets/icon.png");
+    no-frame: true;
+    in property <bool> on-top: true;
+    always-on-top: root.on-top;
+    width: 380px;
+    height: 100px;
+    background: Theme.surface;
+    default-font-size: 14px;
+    in property <string> song-title;
+    in property <string> artist;
+    in property <string> art-url;
+    in property <bool> playing;
+    in property <float> progress;
+    callback toggle-play;
+    callback next;
+    callback previous;
+    callback open-main;
+    callback close;
+    // Dragging the window: how far the pointer moved since it was pressed (logical pixels).
+    callback drag(length, length);
+    callback drag-end;
+
+    TouchArea {
+        moved => {
+            if (self.pressed) {
+                root.drag(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up) {
+                root.drag-end();
+            }
+        }
+    }
+    HorizontalLayout {
+        padding: 14px;
+        padding-right: 8px;
+        spacing: 10px;
+        Artwork {
+            width: 64px;
+            height: 64px;
+            border-radius: 10px;
+            url: root.art-url;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.song-title != "" ? root.song-title : "Nada sonando";
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.artist;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.previous;
+                tint: Theme.text;
+                clicked => { root.previous(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            PlayButton {
+                playing: root.playing;
+                clicked => { root.toggle-play(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.next;
+                tint: Theme.text;
+                clicked => { root.next(); }
+            }
+        }
+        VerticalLayout {
+            alignment: space-between;
+            IconButton {
+                width: 26px;
+                height: 26px;
+                icon: Icons.open-full;
+                icon-size: 14px;
+                tint: Theme.text-muted;
+                clicked => { root.open-main(); }
+            }
+            IconButton {
+                width: 26px;
+                height: 26px;
+                icon: Icons.close;
+                icon-size: 14px;
+                tint: Theme.text-muted;
+                clicked => { root.close(); }
+            }
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 3px;
+        height: 3px;
+        width: parent.width * clamp(root.progress, 0, 1);
+        background: Theme.accent;
+    }
+}
+
+// Three bars that move while playing (Rust advances `beat`).
+component WaveBars inherits Rectangle {
+    in property <bool> playing;
+    in property <int> beat;
+    in property <length> bar-height: 12px;
+    width: 16px;
+    height: root.bar-height;
+    for i in 3: Rectangle {
+        property <float> level: root.playing ? 0.35 + 0.65 * Math.abs(Math.sin((root.beat * 47 + i * 101) * 1deg)) : 0.3;
+        x: i * 6px;
+        width: 3px;
+        height: root.bar-height * self.level;
+        y: (parent.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: Theme.accent;
+        animate height { duration: 180ms; }
+    }
+}
+
+export component Island inherits Window {
+    title: "Echo Music";
+    no-frame: true;
+    in property <bool> on-top: true;
+    always-on-top: root.on-top;
+    background: #000000;
+    default-font-size: 14px;
+    in property <bool> open;
+    in property <bool> has-song;
+    in property <string> clock;
+    in property <string> song-title;
+    in property <string> artist;
+    in property <string> art-url;
+    in property <bool> playing;
+    in property <bool> liked;
+    in property <float> progress;
+    in property <string> position-text;
+    in property <string> duration-text;
+    in property <int> beat;
+    callback hover(bool);
+    callback toggle-play;
+    callback next;
+    callback previous;
+    callback toggle-like;
+    callback open-app;
+    callback seek(float);
+
+    area := TouchArea {
+        changed has-hover => { root.hover(self.has-hover); }
+        clicked => {
+            if (!root.has-song) {
+                root.open-app();
+            }
+        }
+    }
+    // Closed: a small pill under the top edge of the screen.
+    if !root.open: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 8px;
+        if root.has-song: VerticalLayout {
+            alignment: center;
+            Artwork {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                url: root.art-url;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.has-song ? root.song-title : root.clock;
+            color: Theme.text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-alignment: root.has-song ? left : center;
+            overflow: elide;
+        }
+        if root.has-song: VerticalLayout {
+            alignment: center;
+            WaveBars {
+                playing: root.playing;
+                beat: root.beat;
+            }
+        }
+    }
+    // Open (mouse over it): cover, song, progress and controls.
+    if root.open: VerticalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 14px;
+            Artwork {
+                width: 74px;
+                height: 74px;
+                border-radius: 14px;
+                url: root.art-url;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.open-app(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.has-song ? root.song-title : "Nada sonando";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    WaveBars {
+                        playing: root.playing;
+                        beat: root.beat;
+                        bar-height: 10px;
+                    }
+                }
+                Text {
+                    text: root.has-song ? root.artist : root.clock;
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+                if root.has-song: HorizontalLayout {
+                    spacing: 8px;
+                    padding-top: 6px;
+                    Text {
+                        text: root.position-text;
+                        color: Theme.text-muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    bar := Rectangle {
+                        horizontal-stretch: 1;
+                        height: 14px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: #ffffff26;
+                        }
+                        Rectangle {
+                            x: 0;
+                            y: (parent.height - self.height) / 2;
+                            height: 4px;
+                            width: parent.width * clamp(root.progress, 0, 1);
+                            border-radius: 2px;
+                            background: Theme.accent;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.seek(self.mouse-x / self.width); }
+                        }
+                    }
+                    Text {
+                        text: root.duration-text;
+                        color: Theme.text-muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        if root.has-song: HorizontalLayout {
+            alignment: center;
+            spacing: 18px;
+            IconButton {
+                icon: root.liked ? Icons.favorite : Icons.favorite-border;
+                tint: root.liked ? Theme.accent : Theme.text-secondary;
+                clicked => { root.toggle-like(); }
+            }
+            IconButton {
+                icon: Icons.previous;
+                tint: Theme.text;
+                clicked => { root.previous(); }
+            }
+            PlayButton {
+                size: 38px;
+                playing: root.playing;
+                clicked => { root.toggle-play(); }
+            }
+            IconButton {
+                icon: Icons.next;
+                tint: Theme.text;
+                clicked => { root.next(); }
+            }
+            IconButton {
+                icon: Icons.open-full;
+                icon-size: 18px;
+                tint: Theme.text-secondary;
+                clicked => { root.open-app(); }
+            }
+        }
+    }
+}

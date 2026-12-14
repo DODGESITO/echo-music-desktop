@@ -191,6 +191,10 @@ export component SearchField inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;
     callback accepted(string);
+    public function focus-input() {
+        input.focus();
+        input.select-all();
+    }
     height: 44px;
     border-radius: 12px;
     background: Theme.surface-elevated;
