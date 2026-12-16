@@ -680,7 +680,7 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
                 description: SharedString::new(),
                 art_url: playlist
                     .cover()
-                    .map(|u| ytmusic::resize_thumbnail(u, art::HEADER_PX))
+                    .map(|u| art::url(u, art::HEADER_PX))
                     .unwrap_or_default()
                     .into(),
             });
@@ -743,7 +743,7 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
                 art_url: page
                     .thumbnail
                     .as_deref()
-                    .map(|u| ytmusic::resize_thumbnail(u, art::HEADER_PX))
+                    .map(|u| art::url(u, art::HEADER_PX))
                     .unwrap_or_default()
                     .into(),
             });
@@ -794,7 +794,7 @@ fn show_library(app: &mut App, ui: &AppWindow) {
                 duration: SharedString::new(),
                 art_url: p
                     .cover()
-                    .map(|u| ytmusic::resize_thumbnail(u, art::ROW_PX))
+                    .map(|u| art::url(u, art::ROW_PX))
                     .unwrap_or_default()
                     .into(),
                 explicit: false,
@@ -1248,7 +1248,12 @@ fn song_row(song: &Song) -> SongRow {
         title: song.title.as_str().into(),
         subtitle: subtitle.into(),
         duration: song.duration.map(format_time).unwrap_or_default().into(),
-        art_url: song.thumbnail_sized(art::ROW_PX).unwrap_or_default().into(),
+        art_url: song
+            .thumbnail
+            .as_deref()
+            .map(|u| art::url(u, art::ROW_PX))
+            .unwrap_or_default()
+            .into(),
         explicit: song.explicit,
         unavailable: song.unavailable,
     }
@@ -1314,7 +1319,7 @@ fn card(app: &mut App, item: &Item) -> CardData {
         art_url: item
             .thumbnail
             .as_deref()
-            .map(|u| ytmusic::resize_thumbnail(u, art::CARD_PX))
+            .map(|u| art::url(u, art::CARD_PX))
             .unwrap_or_default()
             .into(),
         color: Color::from_argb_encoded(item.color.unwrap_or(0xFF3A_3A3A) | 0xFF00_0000),

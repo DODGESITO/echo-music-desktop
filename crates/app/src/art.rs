@@ -18,7 +18,7 @@ pub const ROW_PX: u32 = 120;
 pub const CARD_PX: u32 = 226;
 pub const HEADER_PX: u32 = 400;
 
-/// Decoded images kept in memory. Covers on screen stay alive anyway; this only limits the rest.
+/// Decoded images kept in memory, besides the ones on screen (never dropped).
 const CACHE_BYTES: usize = 24 * 1024 * 1024;
 const WORKERS: usize = 4;
 
@@ -33,6 +33,11 @@ struct Cache {
     pending: HashSet<String>,
     failed: HashSet<String>,
     refresh_scheduled: bool,
+    /// Clock at the last two redraws. Every redraw asks again for each cover on screen, so
+    /// covers asked for since `previous_round` are on screen and must not be dropped:
+    /// dropping one makes it download again, which drops another, and covers flicker.
+    round: u64,
+    previous_round: u64,
     /// Other windows (mini player, island) to redraw when covers arrive, by name.
     others: HashMap<&'static str, Box<dyn Fn()>>,
 }
@@ -70,6 +75,8 @@ pub fn init(ui: &AppWindow, agent: ureq::Agent) {
             pending: HashSet::new(),
             failed: HashSet::new(),
             refresh_scheduled: false,
+            round: 0,
+            previous_round: 0,
             others: HashMap::new(),
         })
     });
@@ -123,9 +130,11 @@ fn delivered(url: String, pixels: Option<Pixels>) {
             .images
             .insert(url, (Image::from_rgba8(pixels), size, cache.clock));
         while cache.bytes > CACHE_BYTES && cache.images.len() > 1 {
+            let since = cache.previous_round;
             let oldest = cache
                 .images
                 .iter()
+                .filter(|(_, (_, _, used))| *used <= since)
                 .min_by_key(|(_, (_, _, used))| *used)
                 .map(|(k, _)| k.clone());
             let Some(oldest) = oldest else { break };
@@ -145,6 +154,8 @@ fn delivered(url: String, pixels: Option<Pixels>) {
             CACHE.with(|c| {
                 if let Some(cache) = c.borrow_mut().as_mut() {
                     cache.refresh_scheduled = false;
+                    cache.previous_round = cache.round;
+                    cache.round = cache.clock;
                 }
             });
             if let Some(ui) = weak.upgrade() {
@@ -162,7 +173,26 @@ fn delivered(url: String, pixels: Option<Pixels>) {
     }
 }
 
+/// The cover URL to give the UI for an image shown at most `px` pixels wide: asks the server
+/// for that size when it can, and tells the decoder (after `#`) to shrink it to that size, so
+/// a small row doesn't keep a big picture in memory.
+pub fn url(raw: &str, px: u32) -> String {
+    format!("{}#{px}", ytmusic::resize_thumbnail(raw, px))
+}
+
+/// Splits [`url`]'s result into the address to download and the size to decode to.
+fn split_size(url: &str) -> (&str, u32) {
+    match url
+        .rsplit_once('#')
+        .map(|(base, px)| (base, px.parse::<u32>()))
+    {
+        Some((base, Ok(px))) if px > 0 => (base, px.min(HEADER_PX)),
+        _ => (url, HEADER_PX),
+    }
+}
+
 fn fetch(agent: &ureq::Agent, url: &str) -> Result<Pixels, String> {
+    let (url, px) = split_size(url);
     let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
     let bytes = response
         .body_mut()
@@ -171,8 +201,13 @@ fn fetch(agent: &ureq::Agent, url: &str) -> Result<Pixels, String> {
         .read_to_vec()
         .map_err(|e| e.to_string())?;
     let mut img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
-    if img.width() > HEADER_PX || img.height() > HEADER_PX {
-        img = img.thumbnail(HEADER_PX, HEADER_PX);
+    // Covers are shown square and cropped: shrink until the short side is `px`.
+    let short = img.width().min(img.height()).max(1);
+    if short > px {
+        let scale = px as f32 / short as f32;
+        let w = ((img.width() as f32 * scale).round() as u32).max(1);
+        let h = ((img.height() as f32 * scale).round() as u32).max(1);
+        img = img.resize_exact(w, h, image::imageops::FilterType::Triangle);
     }
     let rgba = img.to_rgba8();
     Ok(SharedPixelBuffer::clone_from_slice(
@@ -180,4 +215,26 @@ fn fetch(agent: &ureq::Agent, url: &str) -> Result<Pixels, String> {
         rgba.width(),
         rgba.height(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn size_travels_after_the_hash() {
+        assert_eq!(
+            split_size("https://i.ytimg.com/vi/x/hqdefault.jpg#120"),
+            ("https://i.ytimg.com/vi/x/hqdefault.jpg", 120)
+        );
+        assert_eq!(
+            split_size("https://a/b.jpg"),
+            ("https://a/b.jpg", HEADER_PX)
+        );
+        assert_eq!(split_size("https://a/b.jpg#9999").1, HEADER_PX);
+        assert!(
+            url("https://lh3.googleusercontent.com/abc=w60-h60", 120)
+                .ends_with("=w120-h120-l90-rj#120")
+        );
+    }
 }

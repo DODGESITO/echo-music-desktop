@@ -328,7 +328,7 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
     let artist = song.map(|s| s.artists.join(", ")).unwrap_or_default();
     let art_url = song
         .and_then(|s| s.thumbnail.as_deref())
-        .map(|u| ytmusic::resize_thumbnail(u, art::CARD_PX))
+        .map(|u| art::url(u, art::CARD_PX))
         .unwrap_or_default();
     let playing = ui.get_playing();
     let progress = ui.get_progress();
