@@ -60,8 +60,8 @@ pub fn make_no_activate(hwnd: isize) {
         // window is clicked. Drop the style, and paint nothing outside the content at all
         // (winit puts the style back when the window is shown again).
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        let frame = (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
-            as isize;
+        let frame =
+            (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX) as isize;
         SetWindowLongPtrW(hwnd, GWL_STYLE, (style & !frame) | WS_POPUP as isize);
         SetWindowSubclass(hwnd, Some(frameless_proc), FRAMELESS_ID, 0);
         SetWindowPos(
