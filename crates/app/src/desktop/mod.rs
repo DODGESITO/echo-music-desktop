@@ -193,6 +193,22 @@ pub fn show_window(app: &mut App, ui: &AppWindow) {
     sync(app, ui);
 }
 
+/// Something needs the user (a phone asking to pair): shows the window, but over a game or a
+/// full-screen video it only flashes the taskbar button instead of taking the focus.
+pub fn ask_attention(app: &mut App, ui: &AppWindow) {
+    #[cfg(windows)]
+    if native::fullscreen_app_running() || popups::test_mode() {
+        app.desktop.window_visible = true;
+        let _ = ui.show();
+        if let Some(hwnd) = hwnd(ui.window()) {
+            native::flash(hwnd);
+        }
+        sync(app, ui);
+        return;
+    }
+    show_window(app, ui);
+}
+
 pub fn hide_window(app: &mut App, ui: &AppWindow) {
     app.desktop.window_visible = false;
     let _ = ui.hide();

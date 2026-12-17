@@ -217,3 +217,21 @@ pub fn open_url(url: &str) {
         );
     }
 }
+
+/// Flashes the taskbar button until the window is used.
+pub fn flash(hwnd: isize) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx,
+    };
+    let info = FLASHWINFO {
+        cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+        hwnd: hwnd as _,
+        dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG,
+        uCount: 0,
+        dwTimeout: 0,
+    };
+    // SAFETY: the struct is filled in and lives for the call.
+    unsafe {
+        FlashWindowEx(&info);
+    }
+}

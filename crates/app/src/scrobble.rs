@@ -508,6 +508,25 @@ pub fn date_days_ago(days: u32) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Local time as "HH:MM", for logs shown to the user.
+#[cfg(windows)]
+pub fn local_time_hm() -> String {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: GetLocalTime only writes the struct it is given.
+    let t = unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        t
+    };
+    format!("{:02}:{:02}", t.wHour, t.wMinute)
+}
+
+#[cfg(not(windows))]
+pub fn local_time_hm() -> String {
+    let minutes = store::now_millis().div_euclid(60_000);
+    format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+}
+
 #[cfg(windows)]
 fn today() -> (i64, u32, u32) {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;

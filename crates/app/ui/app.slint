@@ -1,4 +1,4 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
 import { Tray } from "tray.slint";
 import { MiniPlayer, Island } from "popups.slint";
@@ -568,6 +568,35 @@ export component AppWindow inherits Window {
     in-out property <bool> au-sponsor;
     callback audio-options-changed;
     in-out property <bool> eq-open;
+    // Echo Connect
+    in property <bool> cn-enabled;
+    in property <bool> cn-running;
+    in property <string> cn-address;
+    in property <string> cn-paired-name;
+    in property <bool> cn-share-account;
+    in property <[string]> cn-phones;
+    in property <string> cn-log;
+    in property <bool> cn-syncing;
+    callback cn-toggled(bool);
+    callback cn-share-toggled(bool);
+    callback cn-pair(int);
+    callback cn-unpair;
+    callback cn-sync;
+    callback cn-send-to-phone;
+    callback cn-play-here;
+    in property <string> cn-host-code;
+    in property <string> cn-host-peer;
+    in property <string> cn-incoming-peer;
+    in property <string> cn-incoming-error;
+    in property <bool> cn-incoming-busy;
+    in property <string> cn-remote-name;
+    in property <string> cn-remote-title;
+    in property <string> cn-remote-artist;
+    in property <bool> cn-remote-playing;
+    callback cn-cancel-pairing;
+    callback cn-submit-code(string);
+    callback cn-dismiss-incoming;
+    callback cn-remote(string);
     // Content filters and blocks
     in-out property <bool> hide-explicit;
     in-out property <bool> hide-videos;
@@ -1105,6 +1134,21 @@ export component AppWindow inherits Window {
                             undislike(i) => { root.undislike(i); }
                             backup-export => { root.backup-export(); }
                             backup-import => { root.backup-import(); }
+                            cn-enabled: root.cn-enabled;
+                            cn-running: root.cn-running;
+                            cn-address: root.cn-address;
+                            cn-paired-name: root.cn-paired-name;
+                            cn-share-account: root.cn-share-account;
+                            cn-phones: root.cn-phones;
+                            cn-log: root.cn-log;
+                            cn-syncing: root.cn-syncing;
+                            cn-toggled(on) => { root.cn-toggled(on); }
+                            cn-share-toggled(on) => { root.cn-share-toggled(on); }
+                            cn-pair(i) => { root.cn-pair(i); }
+                            cn-unpair => { root.cn-unpair(); }
+                            cn-sync => { root.cn-sync(); }
+                            cn-send-to-phone => { root.cn-send-to-phone(); }
+                            cn-play-here => { root.cn-play-here(); }
                             sys-startup-supported: root.sys-startup-supported;
                             system-options-changed => { root.system-options-changed(); }
                             save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
@@ -1197,6 +1241,60 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+            // Echo Connect: music playing on the phone, controlled from here.
+            if root.cn-remote-name != "": Rectangle {
+                height: 52px;
+                background: Theme.surface-elevated;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 16px;
+                    spacing: 10px;
+                    alignment: stretch;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: "Sonando en " + root.cn-remote-name;
+                            color: Theme.accent;
+                            font-size: 11px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: root.cn-remote-artist == "" ? root.cn-remote-title : root.cn-remote-title + " · " + root.cn-remote-artist;
+                            color: Theme.text;
+                            font-size: 13px;
+                            overflow: elide;
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.previous;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.cn-remote("previous"); }
+                    }
+                    IconButton {
+                        icon: root.cn-remote-playing ? Icons.pause : Icons.play;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.cn-remote("toggle"); }
+                    }
+                    IconButton {
+                        icon: Icons.next;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.cn-remote("next"); }
+                    }
+                    PillButton {
+                        text: "Traer aquí";
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.cn-remote("here"); }
+                    }
+                    IconButton {
+                        icon: Icons.close;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.cn-remote("close"); }
+                    }
+                }
+            }
             PlayerBar {
                 song: root.now;
                 has-song: root.has-song;
@@ -1267,6 +1365,90 @@ export component AppWindow inherits Window {
         preset-picked(name) => { root.eq-preset-picked(name); }
         band-moved(band, gain) => { root.eq-band-moved(band, gain); }
         close => { root.eq-open = false; keys.focus(); }
+    }
+    // Echo Connect: the code this PC shows, or the one the phone shows typed here.
+    if root.cn-host-code != "" || root.cn-incoming-peer != "": Rectangle {
+        background: #000000a0;
+        TouchArea { }
+        Rectangle {
+            width: 420px;
+            height: pair-box.preferred-height;
+            border-radius: 14px;
+            background: Theme.surface-elevated;
+            border-width: 1px;
+            border-color: Theme.border;
+            pair-box := VerticalLayout {
+                padding: 22px;
+                spacing: 14px;
+                Text {
+                    text: "Echo Connect";
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                if root.cn-host-code != "": VerticalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: "Escribe este código en " + root.cn-host-peer + ":";
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.cn-host-code;
+                        color: Theme.text;
+                        font-size: 40px;
+                        font-weight: 800;
+                        letter-spacing: 4px;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Cambia cada minuto hasta que lo escribas.";
+                        color: Theme.text-muted;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        PillButton {
+                            text: "Cancelar";
+                            clicked => { root.cn-cancel-pairing(); }
+                        }
+                    }
+                }
+                if root.cn-host-code == "" && root.cn-incoming-peer != "": VerticalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: root.cn-incoming-peer + " quiere conectarse. Escribe el código de 6 números que muestra el celular:";
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    code-input := LineEdit {
+                        placeholder-text: "000000";
+                        font-size: 22px;
+                        enabled: !root.cn-incoming-busy;
+                        accepted => { root.cn-submit-code(self.text); }
+                    }
+                    if root.cn-incoming-error != "": Text {
+                        text: root.cn-incoming-error;
+                        color: Theme.accent;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        PillButton {
+                            text: "Cancelar";
+                            clicked => { root.cn-dismiss-incoming(); }
+                        }
+                        PillButton {
+                            text: root.cn-incoming-busy ? "Conectando…" : "Emparejar";
+                            primary: true;
+                            clicked => { root.cn-submit-code(code-input.text); }
+                        }
+                    }
+                }
+            }
+        }
     }
     if root.wrapped-open: WrappedDialog {
         minutes: root.wr-minutes;

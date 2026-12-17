@@ -5,6 +5,7 @@ mod account;
 mod art;
 mod backup;
 mod blocks;
+mod connect;
 mod desktop;
 mod login;
 mod lyrics_view;
@@ -94,6 +95,7 @@ struct App {
     lastfm_token: Option<String>,
     stats: Option<store::Stats>,
     blocks: Option<store::ContentBlocks>,
+    connect: connect::Connect,
 
     queue: Queue,
     repeat: RepeatMode,
@@ -208,6 +210,7 @@ fn main() {
         .map_err(|e| log::warn!("local library: {e}"))
         .ok();
     let scrobble_settings = prefs.scrobble();
+    let connect = connect::Connect::new(&dir);
     let stats = store::Stats::load(&dir)
         .map_err(|e| log::warn!("stats: {e}"))
         .ok();
@@ -250,6 +253,7 @@ fn main() {
             lastfm_token: None,
             stats,
             blocks,
+            connect,
             queue: Queue::default(),
             autoplay: false,
             radio_loading: None,
@@ -313,6 +317,7 @@ fn main() {
         scrobble::show_settings(app, ui);
         blocks::show_settings(app, ui);
         offline::scan_on_start(app, ui);
+        connect::init(app, ui);
     });
     with_app(|app, ui| desktop::init(app, ui, !start_hidden));
     // Keeps running with the window hidden in the tray, until "Salir".
@@ -386,6 +391,39 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_undislike(|index| {
         with_app(|app, ui| blocks::undislike(app, ui, index.max(0) as usize));
+    });
+    ui.on_cn_toggled(|on| {
+        with_app(|app, ui| connect::set_enabled(app, ui, on));
+    });
+    ui.on_cn_share_toggled(|on| {
+        with_app(|app, ui| connect::set_share_account(app, ui, on));
+    });
+    ui.on_cn_pair(|index| {
+        with_app(|app, ui| connect::start_pairing(app, ui, index.max(0) as usize));
+    });
+    ui.on_cn_cancel_pairing(|| {
+        with_app(connect::cancel_pairing);
+    });
+    ui.on_cn_submit_code(|code| {
+        with_app(|app, ui| connect::submit_incoming_code(app, ui, code.to_string()));
+    });
+    ui.on_cn_dismiss_incoming(|| {
+        with_app(connect::dismiss_incoming);
+    });
+    ui.on_cn_unpair(|| {
+        with_app(connect::unpair);
+    });
+    ui.on_cn_sync(|| {
+        with_app(connect::sync_now);
+    });
+    ui.on_cn_send_to_phone(|| {
+        with_app(connect::play_on_phone);
+    });
+    ui.on_cn_play_here(|| {
+        with_app(connect::play_here);
+    });
+    ui.on_cn_remote(|action| {
+        with_app(|app, ui| connect::remote_action(app, ui, &action));
     });
     ui.on_backup_export(|| {
         with_app(backup::export);
@@ -1118,6 +1156,31 @@ fn update_controls(app: &App, ui: &AppWindow) {
             .next_index(next_button_repeat(app.repeat))
             .is_some(),
     );
+}
+
+/// Plays `songs` from `index` at `position` (Echo Connect), or only loads them, paused.
+fn play_queue_at(
+    app: &mut App,
+    ui: &AppWindow,
+    songs: Vec<Song>,
+    index: usize,
+    position: Duration,
+    play: bool,
+) {
+    app.queue.set(songs, index, false);
+    app.autoplay = true;
+    app.radio_loading = None;
+    show_queue(app, ui);
+    if play {
+        start_current(app, ui, Some(position).filter(|p| !p.is_zero()));
+        return;
+    }
+    app.engine.pause();
+    if let Some(song) = app.queue.current().cloned() {
+        app.resume = Some(position);
+        now_changed(app, ui, &song);
+        ui.set_position_text(format_time(position).into());
+    }
 }
 
 /// The "next" button: the next song of the queue, if there is one.

@@ -74,6 +74,22 @@ export component SettingsPage inherits ScrollView {
     callback audio-options-changed;
     callback show-equalizer;
     callback system-options-changed;
+    // Echo Connect
+    in property <bool> cn-enabled;
+    in property <bool> cn-running;
+    in property <string> cn-address;
+    in property <string> cn-paired-name;
+    in property <bool> cn-share-account;
+    in property <[string]> cn-phones;
+    in property <string> cn-log;
+    in property <bool> cn-syncing;
+    callback cn-toggled(bool);
+    callback cn-share-toggled(bool);
+    callback cn-pair(int);
+    callback cn-unpair;
+    callback cn-sync;
+    callback cn-send-to-phone;
+    callback cn-play-here;
     // Content filters and blocks
     in-out property <bool> hide-explicit;
     in-out property <bool> hide-videos;
@@ -478,6 +494,93 @@ export component SettingsPage inherits ScrollView {
             if root.tr-status != "": Note {
                 text: root.tr-status;
                 color: Theme.text-muted;
+            }
+        }
+        Section {
+            title: "ECHO CONNECT";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Conectar con el celular"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Pasa la música entre esta PC y Echo Music para Android en la misma Wi-Fi, controla una desde la otra y sincroniza tus playlists. Abre un puerto en tu red local."; }
+                }
+                Switch {
+                    checked: root.cn-enabled;
+                    toggled => { root.cn-toggled(self.checked); }
+                }
+            }
+            if root.cn-running: Note { text: "Esta PC: " + root.cn-address; }
+            if root.cn-running && root.cn-paired-name != "": VerticalLayout {
+                spacing: 10px;
+                Text {
+                    text: "Emparejada con " + root.cn-paired-name;
+                    color: Theme.text;
+                    font-size: 14px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    PillButton {
+                        text: "Enviar al celular";
+                        primary: true;
+                        clicked => { root.cn-send-to-phone(); }
+                    }
+                    PillButton {
+                        text: "Traer aquí";
+                        clicked => { root.cn-play-here(); }
+                    }
+                    PillButton {
+                        text: root.cn-syncing ? "Sincronizando…" : "Sincronizar";
+                        icon: Icons.refresh;
+                        clicked => { root.cn-sync(); }
+                    }
+                    PillButton {
+                        text: "Desemparejar";
+                        icon: Icons.close;
+                        clicked => { root.cn-unpair(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: "Compartir la cuenta de YouTube Music"; color: Theme.text; font-size: 14px; }
+                        Note { text: "Envía tu sesión al celular emparejado para que no tengas que iniciarla allí. Funciona como una contraseña: actívalo solo con tu propio celular."; }
+                    }
+                    Switch {
+                        checked: root.cn-share-account;
+                        toggled => { root.cn-share-toggled(self.checked); }
+                    }
+                }
+            }
+            if root.cn-running && root.cn-paired-name == "" && root.cn-phones.length == 0: Note {
+                text: "Buscando celulares… Abre Echo Music en el celular, conectado a la misma Wi-Fi, y entra en Echo Connect.";
+            }
+            if root.cn-running && root.cn-paired-name == "": VerticalLayout {
+                spacing: 6px;
+                for phone[i] in root.cn-phones: HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: phone;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    PillButton {
+                        text: "Emparejar";
+                        primary: true;
+                        clicked => { root.cn-pair(i); }
+                    }
+                }
+            }
+            if root.cn-log != "": Text {
+                text: root.cn-log;
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
             }
         }
         Section {

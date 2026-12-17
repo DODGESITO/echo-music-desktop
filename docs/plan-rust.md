@@ -147,6 +147,18 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 - Copias de seguridad en .zip con el mismo formato que Kotlin: no incluyen la cuenta de YouTube, las descargas ni las claves, y al restaurar se conservan las claves de esta PC.
 - Los reintentos cuando YouTube está ocupado ya venían de la Fase 1.
 
+### Fase 6 (en curso, 2026-12-17)
+- Echo Connect con Echo Music para Android, con el mismo protocolo que Kotlin. Usa el puerto 45871, mDNS `_echomusic._tcp`, un código de 6 dígitos que dura 60 s y el mismo `echo_connect.json`.
+  - Viene apagado. Se activa en Ajustes.
+  - Busca celulares en la misma Wi-Fi y se empareja en los dos sentidos: la PC muestra el código o escribes el del celular.
+  - "Enviar al celular" y "Traer aquí" siguen en el mismo segundo.
+  - Una barra muestra lo que suena en el celular, con sus controles.
+  - Sincroniza las playlists locales sumando canciones, sin quitar ninguna.
+  - Compartir la cuenta es opcional y viene apagado.
+  - Solo el celular emparejado puede controlar la PC.
+  - Si estás en un juego en pantalla completa, una petición de emparejar solo hace parpadear el botón de la barra de tareas.
+  - Probado con un celular simulado: emparejar con código incorrecto y correcto, controlar, recibir y enviar música, sincronizar y desemparejar. También encontró un celular real en la red.
+
 ## Qué necesitaba aprobación (aprobado)
 
 1. Crear la rama `rust` en GitHub y empezar por las Fases 0 y 1.

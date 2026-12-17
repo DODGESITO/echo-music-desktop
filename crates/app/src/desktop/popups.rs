@@ -38,7 +38,12 @@ pub struct Popups {
 /// Test hook: ECHO_MUSIC_POPUP_TEST=1 draws both windows off screen, not on top and ignoring
 /// full-screen programs, so they can be captured without covering anything.
 /// ECHO_MUSIC_POPUP_TEST=open also opens the island and the mini player.
-fn test_mode() -> Option<&'static str> {
+/// True while testing with `ECHO_MUSIC_POPUP_TEST`.
+pub fn test_mode() -> bool {
+    test_mode_name().is_some()
+}
+
+pub fn test_mode_name() -> Option<&'static str> {
     static MODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     MODE.get_or_init(|| std::env::var("ECHO_MUSIC_POPUP_TEST").ok())
         .as_deref()
@@ -46,7 +51,7 @@ fn test_mode() -> Option<&'static str> {
 
 /// Off-screen shift in test mode.
 fn test_offset() -> i32 {
-    if test_mode().is_some() { -6000 } else { 0 }
+    if test_mode_name().is_some() { -6000 } else { 0 }
 }
 
 pub fn mini_open(app: &App) -> bool {
@@ -118,12 +123,12 @@ fn create_island(app: &mut App, ui: &AppWindow) {
     island.on_hover(|inside| {
         with_app(|app, _| island_hover(app, inside));
     });
-    if test_mode().is_some() {
+    if test_mode_name().is_some() {
         island.set_on_top(false);
-        app.desktop.popups.island_open = test_mode() == Some("open");
+        app.desktop.popups.island_open = test_mode_name() == Some("open");
     }
     app.desktop.popups.island = Some(island);
-    if test_mode() == Some("open") {
+    if test_mode_name() == Some("open") {
         let _ = slint::invoke_from_event_loop(|| {
             with_app(open_mini);
         });
@@ -194,7 +199,7 @@ fn open_mini(app: &mut App, ui: &AppWindow) {
             return;
         }
     };
-    mini.set_on_top(test_mode().is_none());
+    mini.set_on_top(test_mode_name().is_none());
     mini.global::<Art>().on_get(|url, _| art::get(&url));
     let weak = mini.as_weak();
     art::add_window("mini", move || {
@@ -283,7 +288,7 @@ fn open_mini(app: &mut App, ui: &AppWindow) {
     app.desktop.popups.mini_styled = false;
     style_mini(&mut app.desktop.popups);
     // Like the Kotlin app: the mini player replaces the window.
-    if test_mode().is_none() {
+    if test_mode_name().is_none() {
         super::hide_window(app, ui);
     }
 }
@@ -343,7 +348,7 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
 
     let Some(island) = &popups.island else { return };
     if popups.tick % FULLSCREEN_EVERY == 1 {
-        popups.fullscreen = test_mode().is_none()
+        popups.fullscreen = test_mode_name().is_none()
             && app.prefs.flag(Flag::IslandHideFullscreen)
             && native::fullscreen_app_running();
     }
@@ -383,7 +388,7 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
         place_island(popups);
     }
     style_mini(popups);
-    if test_mode().is_some() && popups.tick == 40 {
+    if test_mode_name().is_some() && popups.tick == 40 {
         save_snapshots(popups);
     }
 }

@@ -10,6 +10,7 @@
 mod account;
 pub mod backup;
 mod blocks;
+mod connect;
 mod downloads;
 mod equalizer;
 mod files;
@@ -23,6 +24,7 @@ mod stats;
 
 pub use account::{Account, clear_account, load_account, save_account};
 pub use blocks::{BlockedArtist, ContentBlocks, DislikedSong};
+pub use connect::{ConnectSettings, ConnectStore, default_device_name};
 pub use downloads::{DownloadedSong, Downloads};
 pub use equalizer::{CUSTOM as EQ_CUSTOM, EqualizerSettings, PRESETS as EQ_PRESETS};
 pub use files::data_dir;
