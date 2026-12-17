@@ -1,0 +1,212 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { PillButton, Artwork, IconButton } from "widgets.slint";
+
+export struct SpotifyItem {
+    title: string,
+    subtitle: string,
+    art-url: string,
+    // Already in this PC's library (opening it doesn't search again).
+    imported: bool,
+}
+
+component SpotifyRow inherits Rectangle {
+    in property <SpotifyItem> item;
+    in property <bool> enabled: true;
+    callback clicked;
+    callback refresh;
+    height: 60px;
+    border-radius: 10px;
+    background: touch.has-hover && root.enabled ? Theme.surface-elevated : transparent;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding: 8px;
+        padding-right: 16px;
+        spacing: 14px;
+        Artwork {
+            width: 44px;
+            height: 44px;
+            url: root.item.art-url;
+            placeholder: Icons.queue;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.imported ? "En tu biblioteca · " + root.item.subtitle : root.item.subtitle;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.item.imported: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.refresh;
+                icon-size: 20px;
+                enabled: root.enabled;
+                tint: Theme.text-muted;
+                clicked => { root.refresh(); }
+            }
+        }
+    }
+}
+
+// Library > Spotify: the account's playlists and "Tus me gusta", and importing a public link.
+export component SpotifyPanel inherits VerticalLayout {
+    // 0 signed out, 1 waiting for the browser sign-in, 2 signed in.
+    in property <int> state;
+    in property <string> name;
+    in property <string> avatar;
+    in property <string> summary;
+    // Progress or the last error.
+    in property <string> status;
+    // Reading or importing something: rows and buttons wait.
+    in property <bool> busy;
+    in property <[SpotifyItem]> items;
+    callback sign-in;
+    callback cancel;
+    callback sign-out;
+    callback reload;
+    callback open(int);
+    callback refresh(int);
+    callback import-link(string);
+
+    spacing: 14px;
+    vertical-stretch: 1;
+
+    HorizontalLayout {
+        spacing: 10px;
+        link := LineEdit {
+            placeholder-text: "Pega el enlace de una playlist pública de Spotify";
+            enabled: !root.busy;
+            accepted => { root.import-link(self.text); }
+        }
+        PillButton {
+            text: "Importar";
+            icon: Icons.download;
+            clicked => {
+                if !root.busy {
+                    root.import-link(link.text);
+                }
+            }
+        }
+    }
+    if root.status != "": Text {
+        text: root.status;
+        color: Theme.text-secondary;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    if root.state != 2: Rectangle {
+        border-radius: 14px;
+        background: Theme.surface-elevated;
+        height: card.preferred-height;
+        card := VerticalLayout {
+            padding: 22px;
+            spacing: 10px;
+            Text {
+                text: "Conecta tu cuenta de Spotify";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            Text {
+                text: "Verás tus playlists y tus Me gusta de Spotify, y podrás escucharlos aquí: cada canción se busca en YouTube Music.";
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "Se abre una ventana de tu navegador solo para Spotify. Echo Music guarda la sesión cifrada con Windows y nunca ve tu contraseña.";
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                padding-top: 6px;
+                spacing: 10px;
+                if root.state == 0: PillButton {
+                    text: "Iniciar sesión con Spotify";
+                    icon: Icons.person;
+                    primary: true;
+                    clicked => { root.sign-in(); }
+                }
+                if root.state == 1: Text {
+                    text: "Esperando el inicio de sesión…";
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+                if root.state == 1: PillButton {
+                    text: "Cancelar";
+                    clicked => { root.cancel(); }
+                }
+            }
+        }
+    }
+    if root.state == 2: HorizontalLayout {
+        spacing: 12px;
+        Artwork {
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            url: root.avatar;
+            placeholder: Icons.person;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.name;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: root.summary;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        PillButton {
+            text: "Actualizar";
+            icon: Icons.refresh;
+            clicked => {
+                if !root.busy {
+                    root.reload();
+                }
+            }
+        }
+        PillButton {
+            text: "Cerrar sesión";
+            clicked => { root.sign-out(); }
+        }
+    }
+    if root.state == 2: ListView {
+        vertical-stretch: 1;
+        for item[i] in root.items: SpotifyRow {
+            item: item;
+            enabled: !root.busy;
+            clicked => { root.open(i); }
+            refresh => { root.refresh(i); }
+        }
+    }
+    if root.state != 2: Rectangle {
+        vertical-stretch: 1;
+    }
+}

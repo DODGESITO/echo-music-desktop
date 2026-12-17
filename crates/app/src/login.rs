@@ -17,11 +17,42 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const LOGIN_URL: &str =
-    "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com";
-const COOKIE_URLS: [&str; 2] = ["https://music.youtube.com", "https://youtube.com"];
-/// Signed in once any of these exists for YouTube.
-const LOGGED_IN_COOKIES: [&str; 3] = ["LOGIN_INFO", "SAPISID", "SID"];
+/// A site to sign in to and how to tell the user is signed in.
+pub struct Site {
+    login_url: &'static str,
+    /// Cookies are read for these pages; the first is opened to read them.
+    cookie_urls: &'static [&'static str],
+    /// Signed in once any of these cookies exists.
+    logged_in: &'static [&'static str],
+    /// Hosts (and their subdomains) whose page we may read the cookies from.
+    domains: &'static [&'static str],
+    /// Name shown in "espera a ver … antes de cerrarla".
+    name: &'static str,
+    /// Added to errors: the other way to sign in, if there is one.
+    other_way: &'static str,
+}
+
+pub const YOUTUBE: Site = Site {
+    login_url: "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com",
+    cookie_urls: &["https://music.youtube.com", "https://youtube.com"],
+    logged_in: &["LOGIN_INFO", "SAPISID", "SID"],
+    domains: &["google.com", "youtube.com"],
+    name: "YouTube Music",
+    other_way: " o usa la opción de la cookie",
+};
+
+pub const SPOTIFY: Site = Site {
+    login_url: "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F",
+    cookie_urls: &[
+        "https://open.spotify.com",
+        "https://accounts.spotify.com",
+        "https://www.spotify.com",
+    ],
+    logged_in: &["sp_dc"],
+    domains: &["spotify.com"],
+    name: "Spotify",
+    other_way: "",
+};
 /// How long the sign-in window may stay open.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How long reading the cookies afterwards may take.
@@ -38,7 +69,7 @@ const CHROMIUM: [&str; 6] = [
 ];
 
 pub enum Outcome {
-    /// The `Cookie` header for music.youtube.com.
+    /// The `Cookie` header for the site.
     Cookie(String),
     Failed(String),
     Cancelled,
@@ -117,22 +148,26 @@ fn command_program(command: &str) -> Option<PathBuf> {
 }
 
 /// Opens the sign-in window and calls `done` (on a worker thread) when it finishes.
-pub fn start(profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + 'static) -> Login {
+pub fn start(
+    site: &'static Site,
+    profile_dir: PathBuf,
+    done: impl FnOnce(Outcome) + Send + 'static,
+) -> Login {
     let cancelled = Arc::new(AtomicBool::new(false));
     let flag = cancelled.clone();
     thread::spawn(move || {
-        let outcome = run(&profile_dir, &flag);
+        let outcome = run(site, &profile_dir, &flag);
         done(outcome);
     });
     Login { cancelled }
 }
 
-fn run(profile_dir: &Path, cancelled: &AtomicBool) -> Outcome {
+fn run(site: &Site, profile_dir: &Path, cancelled: &AtomicBool) -> Outcome {
     let Some(browser) = browser_path() else {
-        return Outcome::Failed(
-            "No se encontró Chrome, Edge ni otro navegador compatible. Usa la opción de la cookie."
-                .into(),
-        );
+        return Outcome::Failed(format!(
+            "No se encontró Chrome, Edge ni otro navegador compatible{}.",
+            site.other_way
+        ));
     };
     // Fresh profile each time: one left by another browser (Edge, then Chrome) can fail to open.
     let _ = std::fs::remove_dir_all(profile_dir);
@@ -145,7 +180,7 @@ fn run(profile_dir: &Path, cancelled: &AtomicBool) -> Outcome {
         .arg(format!("--user-data-dir={}", profile_dir.display()))
         .arg("--no-first-run")
         .arg("--no-default-browser-check")
-        .arg(format!("--app={LOGIN_URL}"))
+        .arg(format!("--app={}", site.login_url))
         .spawn()
     {
         Ok(child) => child,
@@ -179,19 +214,24 @@ fn run(profile_dir: &Path, cancelled: &AtomicBool) -> Outcome {
         .arg("--no-first-run")
         .arg("--no-default-browser-check")
         .arg("--mute-audio")
-        .arg(COOKIE_URLS[0])
+        .arg(site.cookie_urls[0])
         .spawn()
     {
         Ok(child) => child,
         Err(e) => return Outcome::Failed(format!("No se pudo abrir el navegador: {e}")),
     };
-    let outcome = read_saved_cookie(&mut reader, &port_file, cancelled);
+    let outcome = read_saved_cookie(site, &mut reader, &port_file, cancelled);
     let _ = reader.kill();
     let _ = reader.wait();
     outcome
 }
 
-fn read_saved_cookie(child: &mut Child, port_file: &Path, cancelled: &AtomicBool) -> Outcome {
+fn read_saved_cookie(
+    site: &Site,
+    child: &mut Child,
+    port_file: &Path,
+    cancelled: &AtomicBool,
+) -> Outcome {
     let started = Instant::now();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(3)))
@@ -209,15 +249,15 @@ fn read_saved_cookie(child: &mut Child, port_file: &Path, cancelled: &AtomicBool
         let Some(port) = read_port(port_file) else {
             continue;
         };
-        let Some(socket_url) = login_page_socket(&agent, port) else {
+        let Some(socket_url) = login_page_socket(site, &agent, port) else {
             continue;
         };
-        let Some(cookies) = read_cookies(&socket_url) else {
+        let Some(cookies) = read_cookies(site, &socket_url) else {
             continue;
         };
         if cookies
             .iter()
-            .any(|(name, _)| LOGGED_IN_COOKIES.contains(&name.as_str()))
+            .any(|(name, _)| site.logged_in.contains(&name.as_str()))
         {
             let header = cookies
                 .iter()
@@ -233,10 +273,15 @@ fn read_saved_cookie(child: &mut Child, port_file: &Path, cancelled: &AtomicBool
         }
     }
     Outcome::Failed(if signed_out {
-        "No se completó el inicio de sesión en la ventana. Intenta de nuevo y espera a ver YouTube Music antes de cerrarla.".into()
+        format!(
+            "No se completó el inicio de sesión en la ventana. Intenta de nuevo y espera a ver {} antes de cerrarla.",
+            site.name
+        )
     } else {
-        "No se pudo leer la sesión del navegador. Intenta de nuevo o usa la opción de la cookie."
-            .into()
+        format!(
+            "No se pudo leer la sesión del navegador. Intenta de nuevo{}.",
+            site.other_way
+        )
     })
 }
 
@@ -246,8 +291,8 @@ fn read_port(file: &Path) -> Option<u16> {
     text.lines().next()?.trim().parse().ok().filter(|p| *p > 0)
 }
 
-/// DevTools socket of the Google/YouTube page we opened (never another page or host).
-fn login_page_socket(agent: &ureq::Agent, port: u16) -> Option<String> {
+/// DevTools socket of the site's page we opened (never another page or host).
+fn login_page_socket(site: &Site, agent: &ureq::Agent, port: u16) -> Option<String> {
     let text = agent
         .get(format!("http://127.0.0.1:{port}/json"))
         .call()
@@ -256,15 +301,15 @@ fn login_page_socket(agent: &ureq::Agent, port: u16) -> Option<String> {
         .read_to_string()
         .ok()?;
     let pages: Value = serde_json::from_str(&text).ok()?;
-    pick_login_page(&pages, port)
+    pick_login_page(site, &pages, port)
 }
 
-fn pick_login_page(pages: &Value, port: u16) -> Option<String> {
+fn pick_login_page(site: &Site, pages: &Value, port: u16) -> Option<String> {
     pages.as_array()?.iter().find_map(|page| {
         let url = page["url"].as_str()?;
         let socket = page["webSocketDebuggerUrl"].as_str()?;
         (page["type"] == "page"
-            && is_google_host(host_of(url))
+            && is_site_host(site, host_of(url))
             && socket.starts_with(&format!("ws://127.0.0.1:{port}/")))
         .then(|| socket.to_string())
     })
@@ -280,21 +325,21 @@ fn host_of(url: &str) -> &str {
         .unwrap_or("")
 }
 
-fn is_google_host(host: &str) -> bool {
+fn is_site_host(site: &Site, host: &str) -> bool {
     let h = host.to_ascii_lowercase();
-    ["google.com", "youtube.com"]
+    site.domains
         .iter()
         .any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
 
-/// Asks the page for its YouTube cookies with `Network.getCookies`.
-fn read_cookies(socket_url: &str) -> Option<Vec<(String, String)>> {
+/// Asks the page for the site's cookies with `Network.getCookies`.
+fn read_cookies(site: &Site, socket_url: &str) -> Option<Vec<(String, String)>> {
     let (mut socket, _) = tungstenite::connect(socket_url).ok()?;
     if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_ref() {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     }
     let request =
-        json!({ "id": 1, "method": "Network.getCookies", "params": { "urls": COOKIE_URLS } });
+        json!({ "id": 1, "method": "Network.getCookies", "params": { "urls": site.cookie_urls } });
     socket
         .send(tungstenite::Message::text(request.to_string()))
         .ok()?;
@@ -356,12 +401,15 @@ mod tests {
             { "type": "page", "url": "https://accounts.google.com/signin", "webSocketDebuggerUrl": "ws://127.0.0.1:9000/devtools/page/D" }
         ]);
         assert_eq!(
-            pick_login_page(&pages, 9000).as_deref(),
+            pick_login_page(&YOUTUBE, &pages, 9000).as_deref(),
             Some("ws://127.0.0.1:9000/devtools/page/D")
         );
-        assert!(pick_login_page(&pages, 9001).is_none());
-        assert!(is_google_host("music.youtube.com"));
-        assert!(!is_google_host("notyoutube.com"));
+        assert!(pick_login_page(&YOUTUBE, &pages, 9001).is_none());
+        assert!(pick_login_page(&SPOTIFY, &pages, 9000).is_none());
+        assert!(is_site_host(&YOUTUBE, "music.youtube.com"));
+        assert!(!is_site_host(&YOUTUBE, "notyoutube.com"));
+        assert!(is_site_host(&SPOTIFY, "accounts.spotify.com"));
+        assert!(!is_site_host(&SPOTIFY, "spotify.com.evil.example"));
         assert_eq!(
             host_of("https://user@accounts.google.com:443/x"),
             "accounts.google.com"

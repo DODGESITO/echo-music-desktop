@@ -18,6 +18,7 @@ mod queue;
 mod scrobble;
 mod sound;
 mod sponsor;
+mod spotify_view;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
 use queue::Queue;
@@ -136,6 +137,7 @@ struct App {
     lyrics: lyrics_view::LyricsState,
     comments: comments_view::CommentsState,
     flow: flow::Flow,
+    spotify: spotify_view::State,
 
     /// Song the open "⋯" menu is about.
     menu: Option<menu::MenuTarget>,
@@ -282,6 +284,7 @@ fn main() {
             lyrics: Default::default(),
             comments: Default::default(),
             flow: Default::default(),
+            spotify: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
             desktop: Default::default(),
@@ -292,6 +295,7 @@ fn main() {
     with_app(|app, ui| {
         restore_session(app, ui);
         account::init(app, ui);
+        spotify_view::init(app);
         lyrics_view::init(app, ui);
         load_home(app, ui);
     });
@@ -474,6 +478,27 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_flow_action(|action| {
         with_app(|app, ui| flow::action(app, ui, &action));
+    });
+    ui.on_sp_sign_in(|| {
+        with_app(spotify_view::sign_in);
+    });
+    ui.on_sp_cancel(|| {
+        with_app(spotify_view::cancel);
+    });
+    ui.on_sp_sign_out(|| {
+        with_app(spotify_view::sign_out);
+    });
+    ui.on_sp_reload(|| {
+        with_app(spotify_view::reload);
+    });
+    ui.on_sp_open(|i| {
+        with_app(|app, ui| spotify_view::open(app, ui, i as usize, false));
+    });
+    ui.on_sp_refresh(|i| {
+        with_app(|app, ui| spotify_view::open(app, ui, i as usize, true));
+    });
+    ui.on_sp_import(|text| {
+        with_app(|app, ui| spotify_view::import_link(app, ui, &text));
     });
     ui.on_comments_shown(|open| {
         with_app(|app, ui| comments_view::shown(app, ui, open));
@@ -977,6 +1002,10 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
 
 fn show_library(app: &mut App, ui: &AppWindow) {
     let tab = ui.get_library_tab();
+    if tab == 5 {
+        spotify_view::show(app, ui);
+        return;
+    }
     if tab == 2 {
         let list = app
             .playlists

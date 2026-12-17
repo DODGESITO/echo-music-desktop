@@ -40,7 +40,7 @@ pub fn login_browser(app: &mut App, ui: &AppWindow) {
     }
     ui.set_account_status("".into());
     let profile = app.dir.join("browser_auth_profile");
-    app.login = Some(login::start(profile, |outcome| {
+    app.login = Some(login::start(&login::YOUTUBE, profile, |outcome| {
         later(move |app, ui| {
             app.login = None;
             match outcome {

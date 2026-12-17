@@ -8,6 +8,7 @@ import { EqualizerDialog } from "sound.slint";
 import { WrappedArtist, WrappedDialog } from "wrapped.slint";
 import { CommentItem, CommentsPanel } from "comments.slint";
 import { FlowPage } from "flow.slint";
+import { SpotifyPanel, SpotifyItem } from "spotify.slint";
 import { AiDialog } from "ai.slint";
 export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
@@ -683,6 +684,21 @@ export component AppWindow inherits Window {
     in-out property <string> ai-error;
     in property <bool> ai-running;
     callback ai-start(int, string, int);
+    // Library > Spotify (0 signed out, 1 signing in, 2 signed in).
+    in property <int> sp-state;
+    in property <string> sp-name;
+    in property <string> sp-avatar;
+    in property <string> sp-summary;
+    in property <string> sp-status;
+    in property <bool> sp-busy;
+    in property <[SpotifyItem]> sp-items;
+    callback sp-sign-in;
+    callback sp-cancel;
+    callback sp-sign-out;
+    callback sp-reload;
+    callback sp-open(int);
+    callback sp-refresh(int);
+    callback sp-import(string);
     // Music Flow
     in property <bool> flow-has-item;
     in property <string> flow-title;
@@ -1102,14 +1118,35 @@ export component AppWindow inherits Window {
                                     selected: root.library-tab == 4;
                                     clicked => { root.library-tab = 4; root.library-tab-changed(4); }
                                 }
+                                Chip {
+                                    text: "Spotify";
+                                    selected: root.library-tab == 5;
+                                    clicked => { root.library-tab = 5; root.library-tab-changed(5); }
+                                }
                             }
-                            if root.library-tab >= 3 && root.library-summary != "": Text {
+                            if root.library-tab == 5: SpotifyPanel {
+                                state: root.sp-state;
+                                name: root.sp-name;
+                                avatar: root.sp-avatar;
+                                summary: root.sp-summary;
+                                status: root.sp-status;
+                                busy: root.sp-busy;
+                                items: root.sp-items;
+                                sign-in => { root.sp-sign-in(); }
+                                cancel => { root.sp-cancel(); }
+                                sign-out => { root.sp-sign-out(); }
+                                reload => { root.sp-reload(); }
+                                open(i) => { root.sp-open(i); }
+                                refresh(i) => { root.sp-refresh(i); }
+                                import-link(t) => { root.sp-import(t); }
+                            }
+                            if (root.library-tab == 3 || root.library-tab == 4) && root.library-summary != "": Text {
                                 text: root.library-summary;
                                 color: Theme.text-secondary;
                                 font-size: 13px;
                                 wrap: word-wrap;
                             }
-                            if root.library-tab != 2: HorizontalLayout {
+                            if root.library-tab < 5 && root.library-tab != 2: HorizontalLayout {
                                 alignment: start;
                                 spacing: 10px;
                                 if root.library-songs.length > 0: PillButton {
@@ -1134,7 +1171,7 @@ export component AppWindow inherits Window {
                                     clicked => { root.local-clear-folders(); }
                                 }
                             }
-                            if root.library-tab != 2 && root.library-songs.length == 0: Text {
+                            if root.library-tab < 5 && root.library-tab != 2 && root.library-songs.length == 0: Text {
                                 text: root.library-tab == 0 ? "Aún no tienes favoritos. Toca el corazón en el reproductor para guardar una canción."
                                     : root.library-tab == 1 ? "Aquí aparecerán las canciones que escuches."
                                     : root.library-tab == 3 ? "Descarga canciones desde su menú (⋯) para escucharlas sin internet."
@@ -1142,7 +1179,7 @@ export component AppWindow inherits Window {
                                 color: Theme.text-secondary;
                                 wrap: word-wrap;
                             }
-                            if root.library-tab != 2: ListView {
+                            if root.library-tab < 5 && root.library-tab != 2: ListView {
                                 vertical-stretch: 1;
                                 for song[i] in root.library-songs: SongItem {
                                     song: song;
