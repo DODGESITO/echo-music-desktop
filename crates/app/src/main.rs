@@ -2,12 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod account;
+mod ai;
 mod art;
 mod backup;
 mod blocks;
 mod comments_view;
 mod connect;
 mod desktop;
+mod flow;
 mod login;
 mod lyrics_view;
 mod menu;
@@ -133,6 +135,7 @@ struct App {
     lyrics_client: Arc<lyrics::LyricsClient>,
     lyrics: lyrics_view::LyricsState,
     comments: comments_view::CommentsState,
+    flow: flow::Flow,
 
     /// Song the open "⋯" menu is about.
     menu: Option<menu::MenuTarget>,
@@ -278,6 +281,7 @@ fn main() {
             lyrics_client: lyrics::LyricsClient::new(yt.clone()),
             lyrics: Default::default(),
             comments: Default::default(),
+            flow: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
             desktop: Default::default(),
@@ -461,6 +465,15 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_picker_create(|title| {
         with_app(|app, ui| menu::create(app, ui, &title));
+    });
+    ui.on_ai_start(|mode, text, count| {
+        with_app(|app, ui| ai::start(app, ui, mode, text.to_string(), count));
+    });
+    ui.on_flow_step(|delta| {
+        with_app(|app, ui| flow::step(app, ui, delta));
+    });
+    ui.on_flow_action(|action| {
+        with_app(|app, ui| flow::action(app, ui, &action));
     });
     ui.on_comments_shown(|open| {
         with_app(|app, ui| comments_view::shown(app, ui, open));
@@ -694,6 +707,7 @@ fn refresh_page(app: &mut App, ui: &AppWindow, page: Page) {
         Page::Home if !app.home_loaded => load_home(app, ui),
         Page::Explore if !app.explore_loaded => load_explore(app, ui),
         Page::Library => show_library(app, ui),
+        Page::Flow => flow::open(app, ui),
         _ => {}
     }
 }
@@ -732,6 +746,7 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
             }
             View::Page(match id {
                 "explore" => Page::Explore,
+                "flow" => Page::Flow,
                 "settings" => Page::Settings,
                 id if id.starts_with("library") => Page::Library,
                 _ => Page::Home,
@@ -1172,6 +1187,7 @@ fn now_changed(app: &mut App, ui: &AppWindow, song: &Song) {
     show_now(app, ui, song);
     lyrics_view::song_changed(app, ui);
     comments_view::song_changed(app, ui);
+    flow::song_changed(app, ui);
 }
 
 fn update_controls(app: &App, ui: &AppWindow) {

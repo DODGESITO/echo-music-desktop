@@ -7,6 +7,8 @@ import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
 import { WrappedArtist, WrappedDialog } from "wrapped.slint";
 import { CommentItem, CommentsPanel } from "comments.slint";
+import { FlowPage } from "flow.slint";
+import { AiDialog } from "ai.slint";
 export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
@@ -14,7 +16,7 @@ import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton,
 export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData, Tray, MiniPlayer, Island }
 
 // Pages in the sidebar, in order. SEARCH has no sidebar entry.
-export enum Page { home, explore, library, settings, search, detail }
+export enum Page { home, explore, library, settings, search, detail, flow }
 
 component Sidebar inherits Rectangle {
     in-out property <Page> page;
@@ -82,6 +84,12 @@ component Sidebar inherits Rectangle {
             label: "Explorar";
             selected: root.page == Page.explore;
             clicked => { root.page = Page.explore; }
+        }
+        NavItem {
+            icon: Icons.waves;
+            label: "Music Flow";
+            selected: root.page == Page.flow;
+            clicked => { root.page = Page.flow; }
         }
         NavItem {
             icon: Icons.library;
@@ -430,6 +438,7 @@ component DetailHeader inherits HorizontalLayout {
     in property <bool> has-songs;
     callback play-all(bool);
     callback radio;
+    callback ai-modify;
     spacing: 24px;
     Artwork {
         width: 200px;
@@ -495,6 +504,11 @@ component DetailHeader inherits HorizontalLayout {
                 text: "Radio";
                 icon: Icons.radio;
                 clicked => { root.radio(); }
+            }
+            if root.detail.kind == 5: PillButton {
+                text: "Modificar con IA";
+                icon: Icons.waves;
+                clicked => { root.ai-modify(); }
             }
         }
     }
@@ -663,6 +677,28 @@ export component AppWindow inherits Window {
     // Lyrics drawer
     in-out property <bool> lyrics-open;
     in-out property <bool> comments-open;
+    // AI playlists: -1 closed, 0 create, 1 from your taste, 2 change the open playlist.
+    in-out property <int> ai-mode: -1;
+    in-out property <string> ai-log;
+    in-out property <string> ai-error;
+    in property <bool> ai-running;
+    callback ai-start(int, string, int);
+    // Music Flow
+    in property <bool> flow-has-item;
+    in property <string> flow-title;
+    in property <string> flow-artist;
+    in property <string> flow-cover;
+    in property <string> flow-reason;
+    in property <string> flow-position;
+    in property <bool> flow-liked;
+    in property <bool> flow-is-current;
+    in property <bool> flow-can-prev;
+    in property <bool> flow-can-next;
+    in property <bool> flow-loading;
+    in property <bool> flow-end;
+    in property <string> flow-status;
+    callback flow-step(int);
+    callback flow-action(string);
     in property <[CommentItem]> comment-items;
     in property <string> comment-status;
     in property <bool> comment-more;
@@ -809,6 +845,14 @@ export component AppWindow inherits Window {
                 root.shortcut("rewind");
                 return accept;
             }
+            if (event.text == Key.UpArrow && root.page == Page.flow) {
+                root.flow-step(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow && root.page == Page.flow) {
+                root.flow-step(1);
+                return accept;
+            }
             if (event.text == Key.UpArrow) {
                 root.shortcut("louder");
                 return accept;
@@ -907,6 +951,24 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                        if root.page == Page.flow: FlowPage {
+                            has-item: root.flow-has-item;
+                            title: root.flow-title;
+                            artist: root.flow-artist;
+                            cover: root.flow-cover;
+                            reason: root.flow-reason;
+                            position: root.flow-position;
+                            liked: root.flow-liked;
+                            is-current: root.flow-is-current;
+                            playing: root.playing;
+                            can-prev: root.flow-can-prev;
+                            can-next: root.flow-can-next;
+                            loading: root.flow-loading;
+                            at-end: root.flow-end;
+                            status: root.flow-status;
+                            step(d) => { root.flow-step(d); }
+                            action(a) => { root.flow-action(a); }
+                        }
                         if root.page == Page.home && root.home.length > 0: ShelvesPage {
                             title: "Inicio";
                             shelves: root.home;
@@ -955,6 +1017,7 @@ export component AppWindow inherits Window {
                                     has-songs: root.detail-songs.length > 0;
                                     play-all(shuffle) => { root.play-detail(shuffle); }
                                     radio => { root.detail-radio(); }
+                                    ai-modify => { root.ai-mode = 2; }
                                 }
                                 if root.detail-songs.length > 0: Text {
                                     text: root.detail-songs-title;
@@ -989,6 +1052,7 @@ export component AppWindow inherits Window {
                                 has-songs: root.detail-songs.length > 0;
                                 play-all(shuffle) => { root.play-detail(shuffle); }
                                 radio => { root.detail-radio(); }
+                                ai-modify => { root.ai-mode = 2; }
                             }
                             if root.detail-songs.length == 0: Text {
                                 text: "No hay canciones.";
@@ -1085,6 +1149,21 @@ export component AppWindow inherits Window {
                                     number: i + 1;
                                     clicked => { root.play-list("library", i); }
                                     menu(x, y) => { root.song-menu("library", i, x, y); }
+                                }
+                            }
+                            if root.library-tab == 2: HorizontalLayout {
+                                alignment: start;
+                                spacing: 10px;
+                                PillButton {
+                                    text: "Crear con IA";
+                                    icon: Icons.waves;
+                                    primary: true;
+                                    clicked => { root.ai-mode = 0; }
+                                }
+                                PillButton {
+                                    text: "De tus gustos";
+                                    icon: Icons.favorite;
+                                    clicked => { root.ai-mode = 1; }
                                 }
                             }
                             if root.library-tab == 2 && root.library-playlists.length == 0: Text {
@@ -1506,6 +1585,20 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+    if root.ai-mode >= 0: AiDialog {
+        mode: root.ai-mode;
+        log: root.ai-log;
+        error: root.ai-error;
+        running: root.ai-running;
+        begin(m, t, n) => { root.ai-start(m, t, n); }
+        close => {
+            root.ai-mode = -1;
+            if (!root.ai-running) {
+                root.ai-log = "";
+            }
+            root.ai-error = "";
         }
     }
     if root.wrapped-open: WrappedDialog {

@@ -164,6 +164,18 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
   - Los episodios se reproducen como canciones, y su nombre de autor abre el podcast.
   - En Inicio, las tarjetas de episodios se reproducen.
   - Probado con un podcast real de 334 episodios.
+- Music Flow (nuevo en el menú):
+  - Muestra una canción a la vez, en grande, y la que se ve es la que suena.
+  - Se pasa a la siguiente con la rueda, las flechas o los botones.
+  - Sale de radios de lo que suena, tu historial y tus favoritos, con las mismas reglas que Kotlin: no repite canciones ni pone al mismo artista seguido, y sube a los artistas que te gustan.
+  - Tiene "Me gusta", "No me interesa", "Menos como esto" y "Radio".
+  - Sin internet usa tus descargas.
+  - Probado: armó 50 canciones y pasó de una a otra.
+- Playlists con IA con tu propia clave, la de la traducción de letras (OpenRouter o Mistral). Usan los mismos pedidos a la IA que Kotlin:
+  - "Crear con IA" a partir de una idea.
+  - "De tus gustos" a partir de tus canciones más escuchadas y tus favoritos.
+  - "Modificar con IA" en las playlists de esta PC.
+  - Probado sin clave: pide la clave. La creación real queda por probar con tu clave.
 
 ## Qué necesitaba aprobación (aprobado)
 

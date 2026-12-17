@@ -1,0 +1,97 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { PillButton, Chip, Icon } from "widgets.slint";
+
+// "Crear playlist con IA", "De tus gustos" and "Modificar con IA".
+export component AiDialog inherits Rectangle {
+    // 0 create, 1 from your taste, 2 change the open playlist.
+    in property <int> mode;
+    in property <string> log;
+    in property <string> error;
+    in property <bool> running;
+    callback begin(int, string, int);
+    callback close;
+
+    property <int> count: 20;
+    property <string> input-text;
+    background: #000000a0;
+    TouchArea { }
+    Rectangle {
+        width: 480px;
+        height: box.preferred-height;
+        border-radius: 14px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        box := VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 10px;
+                Icon {
+                    d: Icons.waves;
+                    tint: Theme.accent;
+                    size: 22px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: root.mode == 0 ? "Crear playlist con IA" : root.mode == 1 ? "De tus gustos" : "Modificar con IA";
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+            }
+            Text {
+                text: root.mode == 0 ? "Describe lo que quieres escuchar: un ánimo, una época, una película… La IA propone canciones y Echo Music las busca en YouTube Music."
+                    : root.mode == 1 ? "La IA mira tus canciones más escuchadas y tus favoritos, y te recomienda 20 parecidas pero distintas. Se guardan en la playlist \"De tus gustos · Echo Music\"."
+                    : "Di qué cambiar en esta playlist, por ejemplo: \"quita las tristes y añade éxitos de los 90\".";
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            if root.mode != 1: prompt := LineEdit {
+                placeholder-text: root.mode == 0 ? "Ej.: rock en español para manejar de noche" : "Qué quitar o añadir…";
+                enabled: !root.running;
+                accepted => { root.begin(root.mode, self.text, root.count); }
+                changed text => { root.input-text = self.text; }
+            }
+            if root.mode == 0: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: "Canciones:";
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+                for n in [10, 20, 30, 50]: Chip {
+                    text: n;
+                    selected: root.count == n;
+                    clicked => { root.count = n; }
+                }
+            }
+            if root.log != "": Text {
+                text: root.log;
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            if root.error != "": Text {
+                text: root.error;
+                color: Theme.accent;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                PillButton {
+                    text: "Cerrar";
+                    clicked => { root.close(); }
+                }
+                PillButton {
+                    text: root.running ? "Creando…" : root.mode == 2 ? "Aplicar" : "Crear";
+                    primary: true;
+                    clicked => { root.begin(root.mode, root.input-text, root.count); }
+                }
+            }
+        }
+    }
+}

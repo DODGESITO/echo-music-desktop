@@ -58,17 +58,10 @@ pub struct Settings<'a> {
     pub base_url: &'a str,
 }
 
-/// Translates every line; returns one entry per line (`None` where the service gave nothing).
-pub fn translate(lines: &[String], s: &Settings) -> Result<Vec<Option<String>>, String> {
-    if s.api_key.trim().is_empty() {
-        return Err(format!("Falta la clave de {}.", s.service.name()));
-    }
-    if lines.is_empty() {
-        return Ok(Vec::new());
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+fn agent(timeout_secs: u64) -> ureq::Agent {
+    ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_global(Some(Duration::from_secs(90)))
+        .timeout_global(Some(Duration::from_secs(timeout_secs)))
         .http_status_as_error(false)
         .tls_config(
             ureq::tls::TlsConfig::builder()
@@ -77,7 +70,79 @@ pub fn translate(lines: &[String], s: &Settings) -> Result<Vec<Option<String>>, 
                 .build(),
         )
         .build()
-        .into();
+        .into()
+}
+
+/// One question to the user's AI (OpenRouter or Mistral; DeepL only translates). Returns the
+/// model's answer text. Used by the AI playlists.
+pub fn ask(s: &Settings, system: Option<&str>, user: &str) -> Result<String, String> {
+    if s.api_key.trim().is_empty() {
+        return Err("Falta la clave de IA. Pégala en Ajustes → Traducción de letras.".into());
+    }
+    if s.service == Service::DeepL {
+        return Err(
+            "DeepL solo traduce. Para crear playlists elige OpenRouter o Mistral en Ajustes."
+                .into(),
+        );
+    }
+    let model = if s.model.trim().is_empty() {
+        s.service.default_model()
+    } else {
+        s.model.trim()
+    };
+    let url = match s.service {
+        Service::Mistral => "https://api.mistral.ai/v1/chat/completions".to_string(),
+        _ if s.base_url.trim().is_empty() => DEFAULT_OPENROUTER_URL.to_string(),
+        _ => s.base_url.trim().to_string(),
+    };
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("La dirección del servicio no es válida.".into());
+    }
+    let mut messages = Vec::new();
+    if let Some(system) = system {
+        messages.push(json!({ "role": "system", "content": system }));
+    }
+    messages.push(json!({ "role": "user", "content": user }));
+    let mut body = json!({ "messages": messages });
+    if !model.is_empty() {
+        body["model"] = Value::from(model);
+    }
+    let value = post(
+        &agent(120),
+        &url,
+        &format!("Bearer {}", s.api_key.trim()),
+        &body,
+    )?;
+    value["choices"][0]["message"]["content"]
+        .as_str()
+        .map(str::to_owned)
+        .filter(|t| !t.trim().is_empty())
+        .ok_or_else(|| "La IA no devolvió texto.".into())
+}
+
+/// The JSON in a model's answer, even inside ```json fences or with text around it.
+pub fn parse_json(text: &str) -> Option<Value> {
+    let clean = text.replace("```json", "").replace("```", "");
+    let clean = clean.trim();
+    if let Ok(v) = serde_json::from_str(clean) {
+        return Some(v);
+    }
+    let start = clean.find(['{', '['])?;
+    let end = clean.rfind(['}', ']'])?;
+    (start < end)
+        .then(|| serde_json::from_str(&clean[start..=end]).ok())
+        .flatten()
+}
+
+/// Translates every line; returns one entry per line (`None` where the service gave nothing).
+pub fn translate(lines: &[String], s: &Settings) -> Result<Vec<Option<String>>, String> {
+    if s.api_key.trim().is_empty() {
+        return Err(format!("Falta la clave de {}.", s.service.name()));
+    }
+    if lines.is_empty() {
+        return Ok(Vec::new());
+    }
+    let agent = agent(90);
     let translated = match s.service {
         Service::DeepL => deepl(&agent, lines, s)?,
         Service::OpenRouter | Service::Mistral => chat(&agent, lines, s)?,

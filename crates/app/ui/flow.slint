@@ -1,0 +1,204 @@
+import { Theme, Icons } from "theme.slint";
+import { IconButton, Artwork, Icon, PillButton } from "widgets.slint";
+
+// A round button with a label under it, beside the song.
+component SideAction inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    spacing: 4px;
+    alignment: center;
+    Rectangle {
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+        background: touch.has-hover ? #ffffff22 : #ffffff10;
+        Icon {
+            d: root.icon;
+            tint: root.active ? Theme.accent : Theme.text;
+            size: 22px;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+    Text {
+        text: root.label;
+        color: Theme.text-secondary;
+        font-size: 11px;
+        horizontal-alignment: center;
+    }
+}
+
+// Music Flow: one song at a time, big; the wheel, the arrows or the buttons move to the next.
+export component FlowPage inherits Rectangle {
+    in property <bool> has-item;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> cover;
+    in property <string> reason;
+    in property <string> position;
+    in property <bool> liked;
+    in property <bool> is-current;
+    in property <bool> playing;
+    in property <bool> can-prev;
+    in property <bool> can-next;
+    in property <bool> loading;
+    in property <bool> at-end;
+    in property <string> status;
+    callback step(int);
+    callback action(string);
+
+    clip: true;
+    TouchArea {
+        scroll-event(event) => {
+            if (event.delta-y < 0) {
+                root.step(1);
+            } else if (event.delta-y > 0) {
+                root.step(-1);
+            }
+            return accept;
+        }
+    }
+    if !root.has-item: VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        Icon {
+            d: Icons.waves;
+            tint: Theme.accent;
+            size: 48px;
+            x: (parent.width - self.width) / 2;
+        }
+        Text {
+            text: root.status;
+            color: Theme.text-secondary;
+            font-size: 15px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if !root.loading: HorizontalLayout {
+            alignment: center;
+            PillButton {
+                text: "Empezar un nuevo Flow";
+                primary: true;
+                clicked => { root.action("restart"); }
+            }
+        }
+    }
+    if root.has-item: HorizontalLayout {
+        padding: 24px;
+        spacing: 28px;
+        alignment: center;
+        // Previous / next.
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            IconButton {
+                icon: Icons.arrow-up;
+                icon-size: 28px;
+                enabled: root.can-prev;
+                clicked => { root.step(-1); }
+            }
+            Text {
+                text: root.position;
+                color: Theme.text-muted;
+                font-size: 11px;
+                horizontal-alignment: center;
+            }
+            IconButton {
+                icon: Icons.arrow-down;
+                icon-size: 28px;
+                enabled: root.can-next || root.loading;
+                clicked => { root.step(1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            property <length> size: min(420px, root.height - 190px, root.width - 260px);
+            Rectangle {
+                width: parent.size;
+                height: parent.size;
+                Artwork {
+                    url: root.cover;
+                    width: 100%;
+                    height: 100%;
+                    border-radius: 16px;
+                }
+                // Click on the cover: play or pause.
+                Rectangle {
+                    width: 72px;
+                    height: 72px;
+                    border-radius: 36px;
+                    background: #000000a0;
+                    opacity: cover-touch.has-hover || !root.playing || !root.is-current ? 1 : 0;
+                    animate opacity { duration: 150ms; }
+                    Icon {
+                        d: root.playing && root.is-current ? Icons.pause : Icons.play;
+                        tint: white;
+                        size: 36px;
+                    }
+                }
+                cover-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.action("play"); }
+                }
+            }
+            Text {
+                text: root.reason;
+                color: Theme.accent;
+                font-size: 12px;
+                font-weight: 600;
+            }
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 24px;
+                font-weight: 700;
+                overflow: elide;
+                width: parent.size;
+            }
+            Text {
+                text: root.artist;
+                color: Theme.text-secondary;
+                font-size: 15px;
+                overflow: elide;
+                width: parent.size;
+            }
+            if root.at-end: HorizontalLayout {
+                alignment: start;
+                PillButton {
+                    text: "Empezar un nuevo Flow";
+                    clicked => { root.action("restart"); }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 18px;
+            SideAction {
+                icon: root.liked ? Icons.favorite : Icons.favorite-border;
+                label: "Me gusta";
+                active: root.liked;
+                clicked => { root.action("like"); }
+            }
+            SideAction {
+                icon: Icons.block;
+                label: "No me interesa";
+                clicked => { root.action("hide"); }
+            }
+            SideAction {
+                icon: Icons.thumb-down;
+                label: "Menos como esto";
+                clicked => { root.action("less"); }
+            }
+            SideAction {
+                icon: Icons.radio;
+                label: "Radio";
+                clicked => { root.action("radio"); }
+            }
+        }
+    }
+}
