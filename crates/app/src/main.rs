@@ -8,6 +8,8 @@ mod login;
 mod lyrics_view;
 mod menu;
 mod queue;
+mod sound;
+mod sponsor;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
 use queue::Queue;
@@ -61,12 +63,18 @@ struct App {
     ui: Weak<AppWindow>,
     yt: Arc<YtMusic>,
     engine: Arc<AudioEngine>,
+    agent: ureq::Agent,
     dir: PathBuf,
     /// `None` if the file exists but could not be read: then nothing is written over it.
     library: Option<Library>,
     playlists: Option<Playlists>,
     prefs: Preferences,
     prefs_dirty: bool,
+    equalizer: store::EqualizerSettings,
+    /// Loudness YouTube reported for the song playing (for normalization).
+    loudness: Option<f64>,
+    sleep: Option<sound::Sleep>,
+    sponsor: sponsor::Sponsor,
 
     queue: Queue,
     repeat: RepeatMode,
@@ -176,7 +184,7 @@ fn main() {
         .ok();
 
     let ui = AppWindow::new().expect("create window");
-    art::init(&ui, agent);
+    art::init(&ui, agent.clone());
     ui.set_volume(prefs.volume());
     engine.set_volume(prefs.volume());
     ui.set_shuffle(prefs.shuffle());
@@ -188,6 +196,7 @@ fn main() {
             ui: ui.as_weak(),
             yt: yt.clone(),
             engine: engine.clone(),
+            agent: agent.clone(),
             dir,
             library,
             playlists,
@@ -195,6 +204,10 @@ fn main() {
             shuffle: prefs.shuffle(),
             prefs,
             prefs_dirty: false,
+            equalizer: store::EqualizerSettings::default(),
+            loudness: None,
+            sleep: None,
+            sponsor: sponsor::Sponsor::default(),
             queue: Queue::default(),
             autoplay: false,
             radio_loading: None,
@@ -253,6 +266,7 @@ fn main() {
         width.clamp(900, 3840) as f32,
         height.clamp(600, 2160) as f32,
     ));
+    with_app(sound::init);
     with_app(|app, ui| desktop::init(app, ui, !start_hidden));
     // Keeps running with the window hidden in the tray, until "Salir".
     slint::run_event_loop_until_quit().expect("run event loop");
@@ -275,6 +289,24 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_song_menu(|key, index, x, y| {
         with_app(|app, ui| menu::open(app, ui, &key, index.max(0) as usize, x, y));
+    });
+    ui.on_audio_options_changed(|| {
+        with_app(sound::options_changed);
+    });
+    ui.on_show_equalizer(|| {
+        with_app(sound::show_equalizer);
+    });
+    ui.on_eq_toggled(|on| {
+        with_app(|app, ui| sound::eq_toggled(app, ui, on));
+    });
+    ui.on_eq_preset_picked(|name| {
+        with_app(|app, ui| sound::eq_preset(app, ui, &name));
+    });
+    ui.on_eq_band_moved(|band, gain| {
+        with_app(|app, ui| sound::eq_band(app, ui, band.max(0) as usize, gain));
+    });
+    ui.on_sleep_menu(|x, y| {
+        with_app(|app, ui| sound::open_sleep_menu(app, ui, x, y));
     });
     ui.on_menu_action(|action| {
         with_app(|app, ui| menu::action(app, ui, &action));
@@ -878,8 +910,10 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
     save_session_at(app, resume.unwrap_or_default());
     maybe_extend_radio(app);
 
+    sponsor::load(app, &song.video_id);
     let token = app.engine.prepare(song.duration);
     let (yt, engine) = (app.yt.clone(), app.engine.clone());
+    let (normalize, loudness_preset) = sound::gain_settings(app);
     thread::spawn(move || {
         let result = yt.resolve_audio(&song.video_id, false, |_, wait| {
             later(move |_, ui| {
@@ -895,6 +929,11 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
         match result {
             Ok(stream) => {
                 log::info!("{}: stream from {}", song.video_id, stream.source);
+                let loudness = stream.loudness_db;
+                if engine.current_token() == token {
+                    engine.set_gain(sound::gain_for(loudness, normalize, &loudness_preset));
+                    later(move |app, _| app.loudness = loudness);
+                }
                 engine.load(
                     token,
                     StreamRequest {
@@ -1154,6 +1193,7 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     ui.global::<Player>().set_playing(playing);
     ui.set_loading(status.state == PlaybackState::Loading);
     desktop::sync(app, ui);
+    sound::tick(app, ui);
     // A restored song shows its saved spot until it is played.
     if app.resume.is_some() {
         return;
@@ -1167,6 +1207,9 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     });
     ui.set_position_text(format_time(position).into());
     lyrics_view::follow(app, ui, status.position);
+    if playing {
+        sponsor::check(app, ui, status.position, duration);
+    }
     if !duration.is_zero() {
         ui.set_duration_text(format_time(duration).into());
     }
@@ -1180,7 +1223,9 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     }
     if status.state == PlaybackState::Ended && app.ended_token != Some(token) {
         app.ended_token = Some(token);
-        handle_ended(app, ui);
+        if !sound::stop_at_song_end(app, ui) {
+            handle_ended(app, ui);
+        }
     }
 }
 

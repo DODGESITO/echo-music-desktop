@@ -8,6 +8,7 @@
 //! - A file that cannot be read is renamed to `<name>.broken-<time>` instead of being overwritten.
 
 mod account;
+mod equalizer;
 mod files;
 mod library;
 mod playlists;
@@ -16,6 +17,7 @@ pub mod secret;
 mod session;
 
 pub use account::{Account, clear_account, load_account, save_account};
+pub use equalizer::{CUSTOM as EQ_CUSTOM, EqualizerSettings, PRESETS as EQ_PRESETS};
 pub use files::data_dir;
 pub use library::{Library, SavedSong};
 pub use playlists::{Playlists, UserPlaylist};

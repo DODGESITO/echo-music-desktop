@@ -5,8 +5,12 @@
 //! (a song is a few MB, so this is quick) and then reopens it with random access.
 
 mod buffer;
+mod effects;
 
 pub use buffer::{StreamBuffer, StreamRequest};
+pub use effects::{BANDS_HZ, Effects, MAX_GAIN_DB, MAX_SPEED, MIN_SPEED};
+
+use effects::Fx;
 
 use rodio::{Decoder, Player, Source};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -57,6 +61,15 @@ struct Shared {
     error: Option<String>,
     /// Volume as the slider shows it (0..1); the player gets a curved value.
     volume: f32,
+    /// Loudness normalization for the song playing (1.0 = unchanged).
+    gain: f32,
+}
+
+impl Shared {
+    /// What the player gets: the slider's curve times the normalization, at most 100%.
+    fn output_volume(&self) -> f32 {
+        (self.volume * self.volume * self.gain).min(1.0)
+    }
 }
 
 /// Plays one song at a time. Cheap to call from the UI thread: slow work runs on a worker thread.
@@ -65,6 +78,7 @@ pub struct AudioEngine {
     player: Arc<Player>,
     shared: Arc<Mutex<Shared>>,
     commands: Sender<Command>,
+    effects: Arc<Effects>,
 }
 
 impl AudioEngine {
@@ -79,8 +93,11 @@ impl AudioEngine {
             duration: None,
             error: None,
             volume: 1.0,
+            gain: 1.0,
         }));
+        let effects = Arc::new(Effects::default());
         let worker_shared = shared.clone();
+        let worker_effects = effects.clone();
         thread::Builder::new()
             .name("audio".into())
             .spawn(move || {
@@ -95,7 +112,7 @@ impl AudioEngine {
                 sink.log_on_drop(false);
                 let player = Arc::new(Player::connect_new(sink.mixer()));
                 let _ = player_tx.send(Ok(player.clone()));
-                run_worker(&player, &worker_shared, command_rx);
+                run_worker(&player, &worker_shared, &worker_effects, command_rx);
             })
             .map_err(|e| e.to_string())?;
         let player = player_rx.recv().map_err(|e| e.to_string())??;
@@ -104,7 +121,20 @@ impl AudioEngine {
             player,
             shared,
             commands,
+            effects,
         })
+    }
+
+    /// Equalizer, speed and fades, shared with the audio thread.
+    pub fn effects(&self) -> &Effects {
+        &self.effects
+    }
+
+    /// Loudness normalization for the song playing, as a volume factor (1.0 = unchanged).
+    pub fn set_gain(&self, gain: f32) {
+        let mut shared = self.shared.lock().unwrap();
+        shared.gain = gain.clamp(0.0, 4.0);
+        self.player.set_volume(shared.output_volume());
     }
 
     /// Starts streaming `request` for the song [`AudioEngine::prepare`] returned `token` for.
@@ -123,6 +153,7 @@ impl AudioEngine {
         shared.state = PlaybackState::Loading;
         shared.duration = duration;
         shared.error = None;
+        self.effects.set_duration(duration);
         let _ = self.commands.send(Command::Load {
             generation: token,
             buffer,
@@ -196,10 +227,10 @@ impl AudioEngine {
 
     /// 0.0 to 1.0, as on the slider.
     pub fn set_volume(&self, volume: f32) {
-        let v = volume.clamp(0.0, 1.0);
-        self.shared.lock().unwrap().volume = v;
+        let mut shared = self.shared.lock().unwrap();
+        shared.volume = volume.clamp(0.0, 1.0);
         // Perceived loudness is roughly logarithmic, so the slider uses a curve.
-        self.player.set_volume(v * v);
+        self.player.set_volume(shared.output_volume());
     }
 
     pub fn status(&self) -> Status {
@@ -211,7 +242,8 @@ impl AudioEngine {
             state: shared.state,
             position: match shared.state {
                 PlaybackState::Idle | PlaybackState::Loading => Duration::ZERO,
-                _ => self.player.get_pos(),
+                // The effects know the song's own time (at 2x it moves twice as fast).
+                _ => self.effects.position(),
             },
             duration: shared.duration,
             volume: shared.volume,
@@ -220,7 +252,12 @@ impl AudioEngine {
     }
 }
 
-fn run_worker(player: &Player, shared: &Mutex<Shared>, commands: Receiver<Command>) {
+fn run_worker(
+    player: &Player,
+    shared: &Mutex<Shared>,
+    effects: &Arc<Effects>,
+    commands: Receiver<Command>,
+) {
     for command in commands {
         match command {
             Command::Load {
@@ -232,7 +269,7 @@ fn run_worker(player: &Player, shared: &Mutex<Shared>, commands: Receiver<Comman
                 player.clear();
                 if let Some(position) = start_at {
                     // Resuming: open with random access and jump straight to the saved spot.
-                    let result = seek_reopen(player, &buffer, position, false);
+                    let result = seek_reopen(player, &buffer, effects, position, false);
                     let mut shared = shared.lock().unwrap();
                     if shared.generation == generation {
                         match result {
@@ -262,8 +299,9 @@ fn run_worker(player: &Player, shared: &Mutex<Shared>, commands: Receiver<Comman
                     Ok(decoder) => {
                         if shared.duration.is_none() {
                             shared.duration = decoder.total_duration().or(duration);
+                            effects.set_duration(shared.duration);
                         }
-                        player.append(decoder);
+                        player.append(Fx::new(decoder, effects.clone(), Duration::ZERO));
                         player.play();
                         shared.state = PlaybackState::Playing;
                     }
@@ -290,7 +328,7 @@ fn run_worker(player: &Player, shared: &Mutex<Shared>, commands: Receiver<Comman
                         _ => continue,
                     }
                 };
-                if let Err(error) = seek_reopen(player, &buffer, position, was_paused) {
+                if let Err(error) = seek_reopen(player, &buffer, effects, position, was_paused) {
                     log::warn!("seek failed: {error}");
                     continue;
                 }
@@ -311,6 +349,7 @@ fn run_worker(player: &Player, shared: &Mutex<Shared>, commands: Receiver<Comman
 fn seek_reopen(
     player: &Player,
     buffer: &StreamBuffer,
+    effects: &Arc<Effects>,
     position: Duration,
     paused: bool,
 ) -> Result<(), String> {
@@ -323,7 +362,7 @@ fn seek_reopen(
         .build()
         .map_err(|e| e.to_string())?;
     player.clear();
-    player.append(decoder);
+    player.append(Fx::new(decoder, effects.clone(), Duration::ZERO));
     player.try_seek(position).map_err(|e| e.to_string())?;
     if !paused {
         player.play();

@@ -94,6 +94,10 @@ pub fn open(app: &mut App, ui: &AppWindow, key: &str, index: usize, x: f32, y: f
 }
 
 pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
+    if let Some(sleep) = action.strip_prefix("sleep:") {
+        crate::sound::sleep_action(app, ui, sleep);
+        return;
+    }
     let Some(target) = app.menu.take() else {
         return;
     };

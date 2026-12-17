@@ -4,6 +4,7 @@ import { Tray } from "tray.slint";
 import { MiniPlayer, Island } from "popups.slint";
 import { SongMenu, MenuEntry } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
+import { EqualizerDialog } from "sound.slint";
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
@@ -124,6 +125,11 @@ component PlayerBar inherits Rectangle {
     in property <bool> queue-open;
     in property <bool> lyrics-open;
     in-out property <float> volume;
+    in property <bool> eq-on;
+    // Time left on the sleep timer ("" = off).
+    in property <string> sleep-text;
+    callback show-equalizer;
+    callback sleep-menu(length, length);
     callback toggle-play;
     callback previous;
     callback next;
@@ -276,6 +282,35 @@ component PlayerBar inherits Rectangle {
             width: 30%;
             alignment: end;
             spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.equalizer;
+                    icon-size: 20px;
+                    active: root.eq-on;
+                    clicked => { root.show-equalizer(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 2px;
+                VerticalLayout {
+                    alignment: center;
+                    timer-button := IconButton {
+                        icon: Icons.timer;
+                        icon-size: 20px;
+                        active: root.sleep-text != "";
+                        clicked => {
+                            root.sleep-menu(self.absolute-position.x, self.absolute-position.y);
+                        }
+                    }
+                }
+                if root.sleep-text != "": Text {
+                    text: root.sleep-text;
+                    color: Theme.accent;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 IconButton {
@@ -516,6 +551,25 @@ export component AppWindow inherits Window {
     in property <string> menu-title;
     in property <[MenuEntry]> menu-items;
     callback song-menu(string, int, length, length);
+    // Sound
+    in-out property <bool> au-normalize;
+    in-out property <int> au-loudness: 1;
+    in-out property <float> au-speed: 1;
+    in-out property <float> au-crossfade: 3;
+    in property <string> au-equalizer;
+    in-out property <bool> au-sponsor;
+    callback audio-options-changed;
+    in-out property <bool> eq-open;
+    in property <bool> eq-enabled;
+    in property <[float]> eq-gains;
+    in property <string> eq-preset;
+    in property <[string]> eq-presets;
+    callback show-equalizer;
+    callback eq-toggled(bool);
+    callback eq-preset-picked(string);
+    callback eq-band-moved(int, float);
+    in property <string> sleep-text;
+    callback sleep-menu(length, length);
     callback menu-action(string);
     in-out property <bool> picker-open;
     in property <string> picker-song;
@@ -632,7 +686,9 @@ export component AppWindow inherits Window {
                 return reject;
             }
             if (event.text == Key.Escape) {
-                if (root.picker-open) {
+                if (root.eq-open) {
+                    root.eq-open = false;
+                } else if (root.picker-open) {
                     root.picker-open = false;
                 } else if (root.menu-open) {
                     root.menu-open = false;
@@ -944,6 +1000,14 @@ export component AppWindow inherits Window {
                             sys-island-fullscreen <=> root.sys-island-fullscreen;
                             sys-island-idle <=> root.sys-island-idle;
                             sys-discord <=> root.sys-discord;
+                            au-normalize <=> root.au-normalize;
+                            au-loudness <=> root.au-loudness;
+                            au-speed <=> root.au-speed;
+                            au-crossfade <=> root.au-crossfade;
+                            au-equalizer: root.au-equalizer;
+                            au-sponsor <=> root.au-sponsor;
+                            audio-options-changed => { root.audio-options-changed(); }
+                            show-equalizer => { root.show-equalizer(); }
                             sys-startup-supported: root.sys-startup-supported;
                             system-options-changed => { root.system-options-changed(); }
                             save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
@@ -1052,6 +1116,10 @@ export component AppWindow inherits Window {
                 queue-open: root.queue-open;
                 lyrics-open: root.lyrics-open;
                 volume <=> root.volume;
+                eq-on: root.eq-enabled;
+                sleep-text: root.sleep-text;
+                show-equalizer => { root.show-equalizer(); }
+                sleep-menu(x, y) => { root.sleep-menu(x, y); }
                 toggle-play => { root.toggle-play(); }
                 previous => { root.previous(); }
                 next => { root.next(); }
@@ -1092,6 +1160,16 @@ export component AppWindow inherits Window {
             root.menu-open = false;
             root.menu-action(action);
         }
+    }
+    if root.eq-open: EqualizerDialog {
+        enabled: root.eq-enabled;
+        gains: root.eq-gains;
+        preset: root.eq-preset;
+        presets: root.eq-presets;
+        toggled(on) => { root.eq-toggled(on); }
+        preset-picked(name) => { root.eq-preset-picked(name); }
+        band-moved(band, gain) => { root.eq-band-moved(band, gain); }
+        close => { root.eq-open = false; keys.focus(); }
     }
     if root.picker-open: Rectangle {
         background: #000000a0;

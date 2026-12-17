@@ -67,6 +67,11 @@ pub enum Flag {
     IslandShowIdle,
     /// "Listening to" on Discord.
     DiscordPresence,
+    /// Skip intros, sponsors and non-music parts marked on SponsorBlock.
+    SponsorBlock,
+    /// Content filters: songs marked explicit, music videos instead of songs.
+    HideExplicit,
+    HideVideoSongs,
 }
 
 impl Flag {
@@ -78,12 +83,18 @@ impl Flag {
             Flag::IslandHideFullscreen => "islandHideFullscreen",
             Flag::IslandShowIdle => "islandShowIdle",
             Flag::DiscordPresence => "discordPresence",
+            Flag::SponsorBlock => "sponsorBlock",
+            Flag::HideExplicit => "hideExplicit",
+            Flag::HideVideoSongs => "hideVideoSongs",
         }
     }
 
     /// Same defaults as the Kotlin app.
     fn default(self) -> bool {
-        true
+        !matches!(
+            self,
+            Flag::SponsorBlock | Flag::HideExplicit | Flag::HideVideoSongs
+        )
     }
 }
 
@@ -241,6 +252,50 @@ impl Preferences {
             self.values.insert(name.into(), Value::from(value));
         }
         Ok(())
+    }
+
+    /// Loudness normalization with the level YouTube reports for each song (Kotlin default on).
+    pub fn normalize_audio(&self) -> bool {
+        self.bool_or("normalizeAudio", true)
+    }
+
+    pub fn set_normalize_audio(&mut self, on: bool) {
+        self.values.insert("normalizeAudio".into(), Value::from(on));
+    }
+
+    /// QUIET, NORMAL, LOUD or AGGRESSIVE, as in the Kotlin app.
+    pub fn loudness_preset(&self) -> String {
+        let preset = self.str_or("loudnessPreset", "NORMAL");
+        match preset.as_str() {
+            "QUIET" | "NORMAL" | "LOUD" | "AGGRESSIVE" => preset,
+            _ => "NORMAL".into(),
+        }
+    }
+
+    pub fn set_loudness_preset(&mut self, preset: &str) {
+        self.values
+            .insert("loudnessPreset".into(), Value::from(preset));
+    }
+
+    /// 0.5 to 2.0.
+    pub fn playback_speed(&self) -> f32 {
+        self.f64_or("playbackSpeed", 1.0).clamp(0.5, 2.0) as f32
+    }
+
+    pub fn set_playback_speed(&mut self, speed: f32) {
+        let speed = ((speed.clamp(0.5, 2.0) * 100.0).round() / 100.0) as f64;
+        self.values
+            .insert("playbackSpeed".into(), Value::from(speed));
+    }
+
+    /// Seconds of fade between songs, 0 to 15 (the Kotlin app starts at 3).
+    pub fn crossfade_seconds(&self) -> u32 {
+        self.f64_or("crossfadeSeconds", 3.0).clamp(0.0, 15.0) as u32
+    }
+
+    pub fn set_crossfade_seconds(&mut self, seconds: u32) {
+        self.values
+            .insert("crossfadeSeconds".into(), Value::from(seconds.min(15)));
     }
 
     pub fn save(&self) -> io::Result<()> {

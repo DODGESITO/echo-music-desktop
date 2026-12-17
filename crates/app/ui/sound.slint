@@ -1,0 +1,170 @@
+// Equalizer window: on/off, presets and ten vertical bands (port of the Kotlin EqualizerModal).
+import { Switch } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Chip, PillButton } from "widgets.slint";
+
+// One band: drag up for more, down for less (-12..+12 dB, half-dB steps).
+component Band inherits VerticalLayout {
+    in property <float> gain;
+    in property <string> label;
+    in property <bool> enabled;
+    callback moved(float);
+    spacing: 8px;
+    alignment: center;
+    Text {
+        text: (root.gain > 0 ? "+" : "") + round(root.gain * 10) / 10;
+        color: root.enabled ? Theme.text : Theme.text-muted;
+        font-size: 11px;
+        horizontal-alignment: center;
+    }
+    track := Rectangle {
+        width: 34px;
+        height: 170px;
+        // Track
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            width: 4px;
+            border-radius: 2px;
+            background: Theme.border;
+        }
+        // Middle line (0 dB)
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height / 2;
+            width: 14px;
+            height: 1px;
+            background: Theme.text-muted;
+        }
+        // Filled part, from 0 dB to the value
+        Rectangle {
+            property <length> at: parent.height * (1 - (root.gain + 12) / 24);
+            x: (parent.width - self.width) / 2;
+            y: min(self.at, parent.height / 2);
+            width: 4px;
+            height: abs(self.at - parent.height / 2);
+            border-radius: 2px;
+            background: root.enabled ? Theme.accent : Theme.text-muted;
+        }
+        knob := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height * (1 - (root.gain + 12) / 24) - self.height / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: touch.has-hover || touch.pressed ? Theme.text : #e6e6e6;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            enabled: root.enabled;
+            function set-from(y: length) {
+                root.moved(round(max(-12, min(12, (1 - y / self.height) * 24 - 12)) * 2) / 2);
+            }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    self.set-from(self.mouse-y);
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    self.set-from(self.mouse-y);
+                }
+            }
+            double-clicked => { root.moved(0); }
+        }
+    }
+    Text {
+        text: root.label;
+        color: Theme.text-secondary;
+        font-size: 11px;
+        horizontal-alignment: center;
+    }
+}
+
+export component EqualizerDialog inherits Rectangle {
+    in property <bool> enabled;
+    in property <[float]> gains;
+    in property <string> preset;
+    in property <[string]> presets;
+    callback toggled(bool);
+    callback preset-picked(string);
+    callback band-moved(int, float);
+    callback close;
+    property <[string]> labels: ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+
+    background: #000000a0;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    Rectangle {
+        width: 560px;
+        height: dialog.preferred-height;
+        border-radius: 14px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        TouchArea { }
+        dialog := VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: "Ecualizador";
+                        color: Theme.text;
+                        font-size: 17px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.enabled ? "Ajuste: " + root.preset : "Desactivado";
+                        color: Theme.text-secondary;
+                        font-size: 12px;
+                    }
+                }
+                Switch {
+                    checked: root.enabled;
+                    toggled => { root.toggled(self.checked); }
+                }
+            }
+            Flickable {
+                height: 34px;
+                viewport-width: chips.preferred-width;
+                chips := HorizontalLayout {
+                    spacing: 8px;
+                    for name in root.presets: Chip {
+                        text: name;
+                        selected: root.enabled && name == root.preset;
+                        clicked => { root.preset-picked(name); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                for gain[i] in root.gains: Band {
+                    gain: gain;
+                    label: root.labels[i];
+                    enabled: root.enabled;
+                    moved(v) => { root.band-moved(i, v); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Arrastra cada banda (Hz). Doble clic la deja en 0.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                PillButton {
+                    text: "Cerrar";
+                    icon: "";
+                    horizontal-stretch: 0;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}

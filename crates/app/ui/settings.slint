@@ -1,5 +1,5 @@
 // Ajustes: YouTube Music account (sign in, sync, sign out).
-import { ScrollView, Switch, LineEdit } from "std-widgets.slint";
+import { ScrollView, Switch, LineEdit, Slider, ComboBox } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, PillButton, Artwork } from "widgets.slint";
 
@@ -64,6 +64,15 @@ export component SettingsPage inherits ScrollView {
     in-out property <bool> sys-island-fullscreen;
     in-out property <bool> sys-island-idle;
     in-out property <bool> sys-discord;
+    // Sound
+    in-out property <bool> au-normalize;
+    in-out property <int> au-loudness;
+    in-out property <float> au-speed;
+    in-out property <float> au-crossfade;
+    in property <string> au-equalizer;
+    in-out property <bool> au-sponsor;
+    callback audio-options-changed;
+    callback show-equalizer;
     callback system-options-changed;
     // Service, language, model and a new key ("" keeps the saved one).
     callback save-translation(int, string, string, string);
@@ -233,6 +242,118 @@ export component SettingsPage inherits ScrollView {
             if root.account-status != "": Note {
                 text: root.account-status;
                 color: Theme.text-muted;
+            }
+        }
+        Section {
+            title: "SONIDO";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Normalizar el volumen"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Todas las canciones suenan igual de fuerte, con el nivel que YouTube da a cada una."; }
+                }
+                Switch {
+                    checked <=> root.au-normalize;
+                    toggled => { root.audio-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Nivel de volumen"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Sube o baja todo un poco, encima del volumen de la barra."; }
+                }
+                ComboBox {
+                    width: 150px;
+                    model: ["Bajo", "Normal", "Alto", "Muy alto"];
+                    current-index <=> root.au-loudness;
+                    selected => { root.audio-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Velocidad"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Más rápido o más lento sin cambiar el tono de la voz."; }
+                }
+                Slider {
+                    width: 180px;
+                    minimum: 0.5;
+                    maximum: 2.0;
+                    step: 0.05;
+                    value <=> root.au-speed;
+                    changed => { root.audio-options-changed(); }
+                }
+                Text {
+                    width: 48px;
+                    text: (round(root.au-speed * 100) / 100) + "×";
+                    color: Theme.text;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Transición entre canciones"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Baja el volumen al final de cada canción y lo sube al empezar la siguiente."; }
+                }
+                Slider {
+                    width: 180px;
+                    minimum: 0;
+                    maximum: 15;
+                    step: 1;
+                    value <=> root.au-crossfade;
+                    changed => { root.audio-options-changed(); }
+                }
+                Text {
+                    width: 48px;
+                    text: round(root.au-crossfade) == 0 ? "No" : round(root.au-crossfade) + " s";
+                    color: Theme.text;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Saltar intros y patrocinios"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Con SponsorBlock salta las intros, finales, patrocinios y partes sin música que la comunidad marcó en cada video."; }
+                }
+                Switch {
+                    checked <=> root.au-sponsor;
+                    toggled => { root.audio-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Ecualizador"; color: Theme.text; font-size: 14px; }
+                    Note { text: root.au-equalizer; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PillButton {
+                        text: "Ajustar";
+                        icon: Icons.equalizer;
+                        horizontal-stretch: 0;
+                        clicked => { root.show-equalizer(); }
+                    }
+                }
             }
         }
         Section {
@@ -445,7 +566,7 @@ export component SettingsPage inherits ScrollView {
         Section {
             title: "ACERCA DE";
             Note {
-                text: "Echo Music para Windows, versión de prueba en Rust (Fase 4).";
+                text: "Echo Music para Windows, versión de prueba en Rust (Fase 5).";
             }
         }
     }
