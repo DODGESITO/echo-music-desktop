@@ -90,11 +90,13 @@ export component SpotifyPanel inherits VerticalLayout {
     HorizontalLayout {
         spacing: 10px;
         link := LineEdit {
+            horizontal-stretch: 1;
             placeholder-text: "Pega el enlace de una playlist pública de Spotify";
             enabled: !root.busy;
             accepted => { root.import-link(self.text); }
         }
         PillButton {
+            horizontal-stretch: 0;
             text: "Importar";
             icon: Icons.download;
             clicked => {

@@ -341,7 +341,12 @@ pub fn import_link(app: &mut App, ui: &AppWindow, text: &str) {
                 } else {
                     Ok((resolve(&yt, &wanted, hide_explicit), wanted.len()))
                 };
-                (p.title, format!("Spotify • {}", p.author), p.image, result)
+                let author = if p.author.is_empty() || p.author == "Spotify" {
+                    "Spotify".to_string()
+                } else {
+                    format!("Spotify • {}", p.author)
+                };
+                (p.title, author, p.image, result)
             }
             Err(e) => (
                 String::new(),

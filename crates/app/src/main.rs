@@ -296,6 +296,10 @@ fn main() {
         restore_session(app, ui);
         account::init(app, ui);
         spotify_view::init(app);
+        // Test hook: ECHO_MUSIC_SPOTIFY_LINK imports that public playlist on start.
+        if let Ok(link) = std::env::var("ECHO_MUSIC_SPOTIFY_LINK") {
+            spotify_view::import_link(app, ui, &link);
+        }
         lyrics_view::init(app, ui);
         load_home(app, ui);
     });

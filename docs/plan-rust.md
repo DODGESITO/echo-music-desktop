@@ -176,6 +176,12 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
   - "De tus gustos" a partir de tus canciones más escuchadas y tus favoritos.
   - "Modificar con IA" en las playlists de esta PC.
   - Probado sin clave: pide la clave. La creación real queda por probar con tu clave.
+- Spotify (Biblioteca → Spotify):
+  - Importar una playlist pública con su enlace, sin cuenta (también los enlaces `intl-es`). Probado: "Today's Top Hits", 50 de 50 canciones encontradas en YouTube Music.
+  - Iniciar sesión con Spotify en tu navegador: se guarda solo la cookie `sp_dc`, cifrada con Windows, y nunca en las copias de seguridad.
+  - Con la sesión iniciada se ven tus playlists (también las de carpetas) y "Tus me gusta". Al abrir una, sus canciones se buscan en YouTube Music y quedan como playlist de esta PC. Con el botón de actualizar se vuelven a traer.
+  - Cada canción se elige por título, artistas y duración, como en Kotlin, y se buscan 6 a la vez.
+  - Falta probar con una cuenta real. Los Canvas de Spotify quedan para el modo video con mpv.
 
 ## Qué necesitaba aprobación (aprobado)
 
