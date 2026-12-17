@@ -5,6 +5,7 @@ mod account;
 mod art;
 mod backup;
 mod blocks;
+mod comments_view;
 mod connect;
 mod desktop;
 mod login;
@@ -131,6 +132,7 @@ struct App {
 
     lyrics_client: Arc<lyrics::LyricsClient>,
     lyrics: lyrics_view::LyricsState,
+    comments: comments_view::CommentsState,
 
     /// Song the open "⋯" menu is about.
     menu: Option<menu::MenuTarget>,
@@ -275,6 +277,7 @@ fn main() {
             syncing: false,
             lyrics_client: lyrics::LyricsClient::new(yt.clone()),
             lyrics: Default::default(),
+            comments: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
             desktop: Default::default(),
@@ -298,6 +301,11 @@ fn main() {
     if std::env::var_os("ECHO_MUSIC_LYRICS").is_some() {
         ui.set_lyrics_open(true);
         with_app(|app, ui| lyrics_view::shown(app, ui, true));
+    }
+    // Test hook: ECHO_MUSIC_COMMENTS=1 opens the comments on start.
+    if std::env::var_os("ECHO_MUSIC_COMMENTS").is_some() {
+        ui.set_comments_open(true);
+        with_app(|app, ui| comments_view::shown(app, ui, true));
     }
     // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
     // page:settings, page:library/N) opens that page on start.
@@ -453,6 +461,15 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_picker_create(|title| {
         with_app(|app, ui| menu::create(app, ui, &title));
+    });
+    ui.on_comments_shown(|open| {
+        with_app(|app, ui| comments_view::shown(app, ui, open));
+    });
+    ui.on_comment_action(|i| {
+        with_app(|app, ui| comments_view::action(app, ui, i.max(0) as usize));
+    });
+    ui.on_comment_load_more(|| {
+        with_app(comments_view::load_more);
     });
     ui.on_lyrics_shown(|open| {
         with_app(|app, ui| lyrics_view::shown(app, ui, open));
@@ -865,6 +882,8 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
         let result = match &remote {
             Target::Album(id) => yt.album(id),
             Target::Playlist(id) | Target::Saved(id) => yt.playlist(id),
+            // In podcast episodes the "artist" is the show itself.
+            Target::Artist(id) if id.starts_with(ytmusic::SHOW_PREFIX) => yt.playlist(id),
             Target::Artist(id) => yt.artist(id),
             Target::Category { params, .. } => yt.category(params),
         };
@@ -886,6 +905,11 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
             let (kind, label) = match &remote {
                 Target::Album(_) if page.subtitle.starts_with("Sencillo") => (1, "SENCILLO"),
                 Target::Album(_) => (1, "ÁLBUM"),
+                Target::Artist(id) | Target::Playlist(id)
+                    if id.starts_with(ytmusic::SHOW_PREFIX) =>
+                {
+                    (2, "PODCAST")
+                }
                 Target::Artist(_) => (3, "ARTISTA"),
                 _ => (2, "PLAYLIST"),
             };
@@ -1147,6 +1171,7 @@ fn show_now(app: &App, ui: &AppWindow, song: &Song) {
 fn now_changed(app: &mut App, ui: &AppWindow, song: &Song) {
     show_now(app, ui, song);
     lyrics_view::song_changed(app, ui);
+    comments_view::song_changed(app, ui);
 }
 
 fn update_controls(app: &App, ui: &AppWindow) {

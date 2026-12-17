@@ -100,6 +100,63 @@ pub(crate) fn runs(text: &Value) -> &[Value] {
 }
 
 /// Last (largest) URL of a `musicThumbnailRenderer` or plain `thumbnails` holder.
+/// Browse id prefix of a podcast show page (the rest is the show's playlist id).
+pub const SHOW_PREFIX: &str = "MPSP";
+/// Browse id prefix of a podcast episode page (the rest is the episode's video id).
+const EPISODE_PREFIX: &str = "MPED";
+
+/// A podcast episode row (`musicMultiRowListItemRenderer`). `show` names the podcast when the
+/// row doesn't, as on the show's own page.
+pub(crate) fn parse_episode(r: &Value, show: Option<(&str, &str)>) -> Option<Song> {
+    let watch = &r["onTap"]["watchEndpoint"];
+    let video_id = watch["videoId"].as_str()?;
+    let title = r["title"]["runs"][0]["text"].as_str()?.to_string();
+    let second = &r["secondTitle"]["runs"][0];
+    let (artist, artist_id) = match second["text"].as_str() {
+        Some(name) => (
+            name.to_string(),
+            second["navigationEndpoint"]["browseEndpoint"]["browseId"]
+                .as_str()
+                .map(str::to_owned),
+        ),
+        None => show.map(|(n, id)| (n.to_string(), Some(id.to_string())))?,
+    };
+    let duration = r["playbackProgress"]["musicPlaybackProgressRenderer"]["durationText"]
+        .get("runs")
+        .map(|_| runs_text(&r["playbackProgress"]["musicPlaybackProgressRenderer"]["durationText"]))
+        .and_then(|t| parse_episode_time(&t));
+    Some(Song {
+        video_id: video_id.to_string(),
+        title,
+        artists: vec![artist],
+        artist_id,
+        duration,
+        thumbnail: thumbnail_of(&r["thumbnail"]),
+        ..Song::default()
+    })
+}
+
+/// "1:02:03", "45 min", "1 h 5 min" or "30 s".
+fn parse_episode_time(text: &str) -> Option<Duration> {
+    if let Some(d) = parse_time(text.trim()) {
+        return Some(d);
+    }
+    let mut secs = 0u64;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for pair in words.windows(2) {
+        let Ok(n) = pair[0].parse::<u64>() else {
+            continue;
+        };
+        match pair[1].trim_end_matches(['.', ',']).to_lowercase().as_str() {
+            "h" | "hr" | "hrs" | "hora" | "horas" | "hour" | "hours" => secs += n * 3600,
+            "min" | "mins" | "minuto" | "minutos" | "minute" | "minutes" => secs += n * 60,
+            "s" | "seg" | "sec" | "segundos" | "seconds" => secs += n,
+            _ => {}
+        }
+    }
+    (secs > 0).then(|| Duration::from_secs(secs))
+}
+
 pub(crate) fn thumbnail_of(holder: &Value) -> Option<String> {
     let list = if holder["musicThumbnailRenderer"].is_object() {
         &holder["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]
@@ -322,9 +379,36 @@ pub(crate) fn parse_two_row_item(r: &Value) -> Option<Item> {
         });
     }
     let browse_id = nav["browseEndpoint"]["browseId"].as_str()?.to_string();
+    // An episode card ("Volver a escuchar"): its page id is the episode's video id after MPED.
+    if page_type(nav) == "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+        && let Some(video_id) = browse_id.strip_prefix(EPISODE_PREFIX)
+    {
+        let song = Song {
+            video_id: video_id.to_string(),
+            title: title.clone(),
+            artists: vec![runs_text(&r["subtitle"])]
+                .into_iter()
+                .filter(|a| !a.is_empty())
+                .collect(),
+            thumbnail: thumbnail.clone(),
+            ..Song::default()
+        };
+        return Some(Item {
+            kind: ItemKind::Song,
+            id: video_id.to_string(),
+            params: None,
+            title,
+            subtitle,
+            thumbnail,
+            color: None,
+            song: Some(song),
+        });
+    }
     let kind = match page_type(nav) {
         "MUSIC_PAGE_TYPE_ALBUM" | "MUSIC_PAGE_TYPE_AUDIOBOOK" => ItemKind::Album,
-        "MUSIC_PAGE_TYPE_PLAYLIST" => ItemKind::Playlist,
+        "MUSIC_PAGE_TYPE_PLAYLIST" | "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE" => {
+            ItemKind::Playlist
+        }
         "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL" => ItemKind::Artist,
         _ => return None,
     };
@@ -370,7 +454,10 @@ pub(crate) fn parse_entry(entry: &Value) -> Option<Item> {
     if let Some(r) = entry.get("musicNavigationButtonRenderer") {
         return parse_nav_button(r);
     }
-    let song = parse_list_item(entry.get("musicResponsiveListItemRenderer")?)?;
+    let song = match entry.get("musicMultiRowListItemRenderer") {
+        Some(r) => parse_episode(r, None)?,
+        None => parse_list_item(entry.get("musicResponsiveListItemRenderer")?)?,
+    };
     Some(Item {
         kind: ItemKind::Song,
         id: song.video_id.clone(),
@@ -506,5 +593,21 @@ mod tests {
         assert_eq!(parse_time("0:59"), Some(Duration::from_secs(59)));
         assert_eq!(parse_time("1.2M views"), None);
         assert_eq!(parse_time("42"), None);
+    }
+
+    #[test]
+    fn podcast_episode_row() {
+        let r = json!({
+            "onTap": { "watchEndpoint": { "videoId": "ep1" } },
+            "title": { "runs": [ run("Episodio 12") ] },
+            "subtitle": { "runs": [ run("12 mil vistas"), run(" • "), run("19 dic 2025") ] },
+            "playbackProgress": { "musicPlaybackProgressRenderer": { "durationText": { "runs": [ run("1 h 5 min") ] } } },
+            "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "t" } ] } } } });
+        let song = parse_episode(&r, Some(("Mi show", "MPSPx"))).unwrap();
+        assert_eq!(song.video_id, "ep1");
+        assert_eq!(song.artists, vec!["Mi show".to_string()]);
+        assert_eq!(song.artist_id.as_deref(), Some("MPSPx"));
+        assert_eq!(song.duration, Some(Duration::from_secs(3900)));
+        assert_eq!(parse_episode_time("45:10"), Some(Duration::from_secs(2710)));
     }
 }

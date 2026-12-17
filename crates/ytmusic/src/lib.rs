@@ -5,6 +5,7 @@
 
 mod account;
 mod client;
+mod comments;
 mod error;
 mod models;
 mod pages;
@@ -13,7 +14,8 @@ mod stream;
 
 pub use account::AccountInfo;
 pub use client::{Locale, YtMusic, http_agent};
+pub use comments::{Comment, CommentPage};
 pub use error::{Error, is_temporary_status};
-pub use models::{Item, ItemKind, Shelf, Song, resize_thumbnail};
+pub use models::{Item, ItemKind, SHOW_PREFIX, Shelf, Song, resize_thumbnail};
 pub use pages::Page;
 pub use stream::{AudioStream, RETRY_DELAYS, media_headers};

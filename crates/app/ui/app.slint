@@ -6,6 +6,7 @@ import { SongMenu, MenuEntry } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
 import { WrappedArtist, WrappedDialog } from "wrapped.slint";
+import { CommentItem, CommentsPanel } from "comments.slint";
 export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
@@ -126,6 +127,7 @@ component PlayerBar inherits Rectangle {
     in property <int> repeat;
     in property <bool> queue-open;
     in property <bool> lyrics-open;
+    in property <bool> comments-open;
     in-out property <float> volume;
     in property <bool> eq-on;
     // Time left on the sleep timer ("" = off).
@@ -142,6 +144,7 @@ component PlayerBar inherits Rectangle {
     callback cycle-repeat;
     callback toggle-queue;
     callback toggle-lyrics;
+    callback toggle-comments;
     height: 88px;
     background: Theme.surface;
     Rectangle {
@@ -321,6 +324,16 @@ component PlayerBar inherits Rectangle {
                     enabled: root.has-song;
                     active: root.lyrics-open;
                     clicked => { root.toggle-lyrics(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.comment;
+                    icon-size: 19px;
+                    enabled: root.has-song;
+                    active: root.comments-open;
+                    clicked => { root.toggle-comments(); }
                 }
             }
             VerticalLayout {
@@ -649,6 +662,14 @@ export component AppWindow inherits Window {
 
     // Lyrics drawer
     in-out property <bool> lyrics-open;
+    in-out property <bool> comments-open;
+    in property <[CommentItem]> comment-items;
+    in property <string> comment-status;
+    in property <bool> comment-more;
+    in property <bool> comment-loading;
+    callback comments-shown(bool);
+    callback comment-action(int);
+    callback comment-load-more;
     in property <[LyricRow]> lyric-lines;
     in property <int> lyric-current: -1;
     in property <bool> lyric-synced;
@@ -767,6 +788,9 @@ export component AppWindow inherits Window {
                 } else if (root.lyrics-open) {
                     root.lyrics-open = false;
                     root.lyrics-shown(false);
+                } else if (root.comments-open) {
+                    root.comments-open = false;
+                    root.comments-shown(false);
                 } else if (root.queue-open) {
                     root.queue-open = false;
                 }
@@ -1219,6 +1243,20 @@ export component AppWindow inherits Window {
                                 root.lyrics-shown(false);
                             }
                         }
+                        if root.comments-open: CommentsPanel {
+                            x: parent.width - self.width;
+                            width: min(440px, parent.width * 0.6);
+                            items: root.comment-items;
+                            status: root.comment-status;
+                            can-load-more: root.comment-more;
+                            loading: root.comment-loading;
+                            action(i) => { root.comment-action(i); }
+                            load-more => { root.comment-load-more(); }
+                            close => {
+                                root.comments-open = false;
+                                root.comments-shown(false);
+                            }
+                        }
                         if root.toast != "": Rectangle {
                             y: parent.height - self.height - 16px;
                             x: (parent.width - self.width) / 2;
@@ -1310,6 +1348,7 @@ export component AppWindow inherits Window {
                 repeat: root.repeat;
                 queue-open: root.queue-open;
                 lyrics-open: root.lyrics-open;
+                comments-open: root.comments-open;
                 volume <=> root.volume;
                 eq-on: root.eq-enabled;
                 sleep-text: root.sleep-text;
@@ -1329,13 +1368,32 @@ export component AppWindow inherits Window {
                         root.lyrics-open = false;
                         root.lyrics-shown(false);
                     }
+                    if (root.queue-open && root.comments-open) {
+                        root.comments-open = false;
+                        root.comments-shown(false);
+                    }
                 }
                 toggle-lyrics => {
                     root.lyrics-open = !root.lyrics-open;
                     if (root.lyrics-open) {
                         root.queue-open = false;
+                        if (root.comments-open) {
+                            root.comments-open = false;
+                            root.comments-shown(false);
+                        }
                     }
                     root.lyrics-shown(root.lyrics-open);
+                }
+                toggle-comments => {
+                    root.comments-open = !root.comments-open;
+                    if (root.comments-open) {
+                        root.queue-open = false;
+                        if (root.lyrics-open) {
+                            root.lyrics-open = false;
+                            root.lyrics-shown(false);
+                        }
+                    }
+                    root.comments-shown(root.comments-open);
                 }
                 format-time(v) => { return root.format-time(v); }
             }

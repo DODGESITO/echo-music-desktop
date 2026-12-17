@@ -3,8 +3,8 @@
 use crate::client::YtMusic;
 use crate::error::Error;
 use crate::models::{
-    Item, Shelf, Song, artists_from, parse_entry, parse_list_item, parse_time, runs, runs_text,
-    thumbnail_of,
+    Item, SHOW_PREFIX, Shelf, Song, artists_from, parse_entry, parse_episode, parse_list_item,
+    parse_time, runs, runs_text, thumbnail_of,
 };
 use serde_json::Value;
 
@@ -90,6 +90,9 @@ impl YtMusic {
 
     /// A playlist with all its songs (follows continuations).
     pub fn playlist(&self, browse_id: &str) -> Result<Page, Error> {
+        if let Some(show) = browse_id.strip_prefix(SHOW_PREFIX) {
+            return self.podcast(show);
+        }
         let browse_id = if browse_id.starts_with("VL") {
             browse_id.to_string()
         } else {
@@ -114,6 +117,46 @@ impl YtMusic {
                     .as_str()
                     .map(str::to_owned)
             });
+        }
+        Ok(page)
+    }
+
+    /// A podcast with its newest episodes (the first five pages, like the Kotlin app).
+    pub fn podcast(&self, show_id: &str) -> Result<Page, Error> {
+        let browse_id = format!("{SHOW_PREFIX}{show_id}");
+        let response = self.browse_raw(&browse_id, None)?;
+        let mut page = parse_page(&response);
+        let show = (page.title.clone(), browse_id.clone());
+        let episodes = |shelf: &Value| -> Vec<Song> {
+            shelf["contents"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|i| {
+                    parse_episode(
+                        &i["musicMultiRowListItemRenderer"],
+                        Some((&show.0, &show.1)),
+                    )
+                })
+                .collect()
+        };
+        let mut token = None;
+        for section in sections(&response) {
+            let shelf = &section["musicShelfRenderer"];
+            if shelf.is_object() {
+                page.songs.extend(episodes(shelf));
+                token = shelf_continuation(shelf);
+            }
+        }
+        for _ in 0..4 {
+            let Some(t) = token.take() else { break };
+            let more = self.browse_continuation_raw(&t)?;
+            let shelf = &more["continuationContents"]["musicShelfContinuation"];
+            page.songs.extend(episodes(shelf));
+            token = shelf_continuation(shelf);
+        }
+        if page.songs_title.is_empty() {
+            page.songs_title = "Episodios".into();
         }
         Ok(page)
     }
@@ -262,6 +305,18 @@ fn continuation_token(entry: &Value) -> Option<String> {
     entry["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"]
         .as_str()
         .map(str::to_owned)
+}
+
+fn shelf_continuation(shelf: &Value) -> Option<String> {
+    shelf["continuations"][0]["nextContinuationData"]["continuation"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| {
+            shelf["contents"]
+                .as_array()?
+                .last()
+                .and_then(continuation_token)
+        })
 }
 
 fn playlist_continuation(response: &Value) -> Option<String> {
@@ -445,5 +500,29 @@ mod tests {
         );
         assert_eq!(s.duration.map(|d| d.as_secs()), Some(250));
         assert_eq!(s.thumbnail.as_deref(), Some("l"));
+    }
+
+    /// Live check: `cargo test -p ytmusic live_podcast -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_podcast() {
+        let yt = YtMusic::new(crate::http_agent(), crate::Locale::from_tag("es-PE"));
+        let found = yt
+            .post(
+                "search",
+                &crate::client::WEB_REMIX,
+                serde_json::json!({ "query": "podcast entrevistas" }),
+            )
+            .unwrap()
+            .to_string();
+        let at = found.find("\"MPSP").expect("a show in the search");
+        let id: String = found[at + 1..].chars().take_while(|c| *c != '"').collect();
+        println!("show id: {id}");
+        let podcast = yt.playlist(&id).unwrap();
+        println!("{} — {} episodes", podcast.title, podcast.songs.len());
+        for e in podcast.songs.iter().take(3) {
+            println!("{} | {:?} | {:?}", e.title, e.artists, e.duration);
+        }
+        assert!(!podcast.songs.is_empty());
     }
 }

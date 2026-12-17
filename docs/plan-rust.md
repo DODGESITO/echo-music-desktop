@@ -158,6 +158,12 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
   - Solo el celular emparejado puede controlar la PC.
   - Si estás en un juego en pantalla completa, una petición de emparejar solo hace parpadear el botón de la barra de tareas.
   - Probado con un celular simulado: emparejar con código incorrecto y correcto, controlar, recibir y enviar música, sincronizar y desemparejar. También encontró un celular real en la red.
+- Comentarios de YouTube de la canción que suena, en un panel al lado (botón junto a la letra). Muestran foto, fecha y "me gusta", y tienen "Ver respuestas" y "Cargar más". Las canciones de la PC no tienen comentarios. Probado con una canción real.
+- Podcasts:
+  - Las páginas de un podcast muestran sus episodios más nuevos, hasta 5 páginas, con su duración.
+  - Los episodios se reproducen como canciones, y su nombre de autor abre el podcast.
+  - En Inicio, las tarjetas de episodios se reproducen.
+  - Probado con un podcast real de 334 episodios.
 
 ## Qué necesitaba aprobación (aprobado)
 

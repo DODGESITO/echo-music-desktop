@@ -1,0 +1,161 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { IconButton, Artwork, Icon } from "widgets.slint";
+
+// One line of the comments list: a comment, a reply, or a link ("Ver 3 respuestas").
+export struct CommentItem {
+    reply: bool,
+    author: string,
+    avatar: string,
+    text: string,
+    meta: string,
+    // A link under the comment; with no text it is the comment itself.
+    action: string,
+    link-only: bool,
+}
+
+component CommentView inherits VerticalLayout {
+    in property <CommentItem> item;
+    callback action;
+    padding-left: root.item.reply ? 44px : 0px;
+    spacing: 4px;
+    if !root.item.link-only: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: start;
+            Artwork {
+                url: root.item.avatar;
+                placeholder: Icons.person;
+                width: root.item.reply ? 26px : 34px;
+                height: self.width;
+                border-radius: self.width / 2;
+            }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.meta == "" ? root.item.author : root.item.author + "  ·  " + root.item.meta;
+                color: Theme.text-muted;
+                font-size: 11px;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.text;
+                color: Theme.text;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.item.action != "": HorizontalLayout {
+        padding-left: root.item.link-only ? 0px : 44px;
+        alignment: start;
+        Rectangle {
+            height: 26px;
+            width: link-text.preferred-width + 16px;
+            border-radius: 13px;
+            background: link-touch.has-hover ? #ffffff10 : transparent;
+            link-text := Text {
+                text: root.item.action;
+                color: Theme.accent;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            link-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.action(); }
+            }
+        }
+    }
+}
+
+// The YouTube comments of the song playing, beside the music (like the lyrics panel).
+export component CommentsPanel inherits Rectangle {
+    in property <[CommentItem]> items;
+    // "Cargando comentarios…", "Esta canción no tiene comentarios." or "".
+    in property <string> status;
+    in property <bool> can-load-more;
+    in property <bool> loading;
+    callback action(int);
+    callback load-more;
+    callback close;
+
+    background: Theme.surface;
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.border;
+    }
+    TouchArea { }
+    VerticalLayout {
+        padding: 16px;
+        padding-right: 8px;
+        spacing: 8px;
+        HorizontalLayout {
+            padding-right: 8px;
+            Text {
+                text: "Comentarios";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            IconButton {
+                icon: Icons.close;
+                clicked => { root.close(); }
+            }
+        }
+        if root.status != "": VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 10px;
+            Icon {
+                d: Icons.comment;
+                tint: Theme.text-muted;
+                size: 40px;
+                x: (parent.width - self.width) / 2;
+            }
+            Text {
+                text: root.status;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if root.status == "": list := ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                width: list.visible-width;
+                padding-right: 10px;
+                padding-bottom: 24px;
+                spacing: 14px;
+                for item[i] in root.items: CommentView {
+                    item: item;
+                    action => { root.action(i); }
+                }
+                if root.can-load-more: HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 32px;
+                        width: more-text.preferred-width + 24px;
+                        border-radius: 16px;
+                        background: more-touch.has-hover ? #ffffff18 : #ffffff0c;
+                        more-text := Text {
+                            text: root.loading ? "Cargando…" : "Cargar más comentarios";
+                            color: Theme.text;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        more-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.load-more(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
