@@ -65,11 +65,28 @@ pub fn open(app: &mut App, ui: &AppWindow, key: &str, index: usize, x: f32, y: f
     } else {
         entry("Añadir a favoritos", icons.get_favorite_border(), "like")
     });
+    if crate::offline::is_downloaded(app, &song.video_id) {
+        items.push(entry("Quitar la descarga", icons.get_close(), "undownload"));
+    } else if !song.unavailable && !store::is_local(&song.video_id) {
+        items.push(entry("Descargar", icons.get_download(), "download"));
+    }
     if song.album_id.is_some() {
         items.push(entry("Ir al álbum", icons.get_album(), "album"));
     }
     if song.artist_id.is_some() {
         items.push(entry("Ir al artista", icons.get_person(), "artist"));
+    }
+    if !store::is_local(&song.video_id) {
+        items.push(entry("No me gusta", icons.get_close(), "dislike"));
+    }
+    if let Some(artist) = song.artists.first()
+        && artist != "Artista desconocido"
+    {
+        items.push(entry(
+            &format!("Bloquear a {artist}"),
+            icons.get_close(),
+            "block-artist",
+        ));
     }
     if key == "queue" && app.queue.index() != Some(index) {
         items.push(entry(
@@ -125,6 +142,14 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
             );
         }
         "radio" => play_songs(app, ui, vec![song], 0, true),
+        "download" => crate::offline::download(app, ui, song),
+        "dislike" => crate::blocks::dislike(app, ui, &song),
+        "block-artist" => {
+            if let Some(name) = song.artists.first().cloned() {
+                crate::blocks::block_artist(app, ui, song.artist_id.clone(), name);
+            }
+        }
+        "undownload" => crate::offline::remove_download(app, ui, &song.video_id),
         "like" => toggle_favorite(app, ui, &song),
         "album" => {
             if let Some(id) = song.album_id {

@@ -7,12 +7,13 @@
 mod buffer;
 mod effects;
 
-pub use buffer::{StreamBuffer, StreamRequest};
+pub use buffer::{StreamBuffer, StreamReader, StreamRequest};
 pub use effects::{BANDS_HZ, Effects, MAX_GAIN_DB, MAX_SPEED, MIN_SPEED};
 
 use effects::Fx;
 
 use rodio::{Decoder, Player, Source};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -44,6 +45,7 @@ enum Command {
     Load {
         generation: u64,
         buffer: StreamBuffer,
+        format: Format,
         duration: Option<Duration>,
         start_at: Option<Duration>,
     },
@@ -53,9 +55,54 @@ enum Command {
     },
 }
 
+/// What kind of file the buffer holds, for the decoder.
+#[derive(Clone)]
+struct Format {
+    /// File extension: "m4a" for YouTube streams.
+    hint: String,
+}
+
+impl Format {
+    fn of(path: &Path) -> Self {
+        let hint = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("m4a")
+            .to_ascii_lowercase();
+        Format { hint }
+    }
+
+    fn stream() -> Self {
+        Format { hint: "m4a".into() }
+    }
+
+    fn decoder(
+        &self,
+        buffer: &StreamBuffer,
+        seekable: bool,
+    ) -> Result<Decoder<StreamReader>, String> {
+        let mut builder = Decoder::builder()
+            .with_data(buffer.reader())
+            .with_hint(&self.hint);
+        if matches!(self.hint.as_str(), "m4a" | "mp4" | "aac") {
+            builder = builder.with_mime_type("audio/mp4");
+        }
+        let builder = if seekable {
+            builder
+                .with_byte_len(buffer.total_len())
+                .with_seekable(true)
+        } else {
+            // Not seekable on purpose: a seekable mp4 is scanned to the end before it plays.
+            builder.with_seekable(false)
+        };
+        builder.build().map_err(|e| e.to_string())
+    }
+}
+
 struct Shared {
     generation: u64,
     buffer: Option<StreamBuffer>,
+    format: Format,
     state: PlaybackState,
     duration: Option<Duration>,
     error: Option<String>,
@@ -89,6 +136,7 @@ impl AudioEngine {
         let shared = Arc::new(Mutex::new(Shared {
             generation: 0,
             buffer: None,
+            format: Format::stream(),
             state: PlaybackState::Idle,
             duration: None,
             error: None,
@@ -147,9 +195,63 @@ impl AudioEngine {
         let duration = request.duration.or(shared.duration);
         let start_at = request.start_at.filter(|d| !d.is_zero());
         let buffer = StreamBuffer::start(self.agent.clone(), request);
+        self.start(
+            &mut shared,
+            token,
+            buffer,
+            Format::stream(),
+            duration,
+            start_at,
+        );
+        true
+    }
+
+    /// Plays a file from disk (a download or a song on this PC), like [`AudioEngine::load`].
+    pub fn load_file(
+        &self,
+        token: u64,
+        path: &Path,
+        duration: Option<Duration>,
+        start_at: Option<Duration>,
+    ) -> bool {
+        let mut shared = self.shared.lock().unwrap();
+        if shared.generation != token {
+            return false;
+        }
+        let buffer = match StreamBuffer::from_file(path.to_path_buf()) {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                shared.state = PlaybackState::Idle;
+                shared.error = Some(format!("No se pudo abrir el archivo: {error}"));
+                return true;
+            }
+        };
+        let duration = duration.or(shared.duration);
+        let start_at = start_at.filter(|d| !d.is_zero());
+        self.start(
+            &mut shared,
+            token,
+            buffer,
+            Format::of(path),
+            duration,
+            start_at,
+        );
+        true
+    }
+
+    fn start(
+        &self,
+        shared: &mut Shared,
+        token: u64,
+        buffer: StreamBuffer,
+        format: Format,
+        duration: Option<Duration>,
+        start_at: Option<Duration>,
+    ) {
         if let Some(old) = shared.buffer.replace(buffer.clone()) {
             old.cancel();
         }
+        shared.format = format.clone();
         shared.state = PlaybackState::Loading;
         shared.duration = duration;
         shared.error = None;
@@ -157,10 +259,10 @@ impl AudioEngine {
         let _ = self.commands.send(Command::Load {
             generation: token,
             buffer,
+            format,
             duration,
             start_at,
         });
-        true
     }
 
     /// Stops the current song and shows a loading state while the caller looks up the next stream.
@@ -263,13 +365,14 @@ fn run_worker(
             Command::Load {
                 generation,
                 buffer,
+                format,
                 duration,
                 start_at,
             } => {
                 player.clear();
                 if let Some(position) = start_at {
                     // Resuming: open with random access and jump straight to the saved spot.
-                    let result = seek_reopen(player, &buffer, effects, position, false);
+                    let result = seek_reopen(player, &buffer, &format, effects, position, false);
                     let mut shared = shared.lock().unwrap();
                     if shared.generation == generation {
                         match result {
@@ -284,13 +387,7 @@ fn run_worker(
                     }
                     continue;
                 }
-                // Not seekable on purpose: a seekable mp4 is scanned to the end before it plays.
-                let decoder = Decoder::builder()
-                    .with_data(buffer.reader())
-                    .with_hint("m4a")
-                    .with_mime_type("audio/mp4")
-                    .with_seekable(false)
-                    .build();
+                let decoder = format.decoder(&buffer, false);
                 let mut shared = shared.lock().unwrap();
                 if shared.generation != generation {
                     continue;
@@ -315,7 +412,7 @@ fn run_worker(
                 generation,
                 position,
             } => {
-                let (buffer, was_paused) = {
+                let (buffer, format, was_paused) = {
                     let shared = shared.lock().unwrap();
                     if shared.generation != generation {
                         continue;
@@ -324,11 +421,17 @@ fn run_worker(
                         (
                             Some(buffer),
                             PlaybackState::Playing | PlaybackState::Paused | PlaybackState::Ended,
-                        ) => (buffer.clone(), shared.state == PlaybackState::Paused),
+                        ) => (
+                            buffer.clone(),
+                            shared.format.clone(),
+                            shared.state == PlaybackState::Paused,
+                        ),
                         _ => continue,
                     }
                 };
-                if let Err(error) = seek_reopen(player, &buffer, effects, position, was_paused) {
+                if let Err(error) =
+                    seek_reopen(player, &buffer, &format, effects, position, was_paused)
+                {
                     log::warn!("seek failed: {error}");
                     continue;
                 }
@@ -349,18 +452,13 @@ fn run_worker(
 fn seek_reopen(
     player: &Player,
     buffer: &StreamBuffer,
+    format: &Format,
     effects: &Arc<Effects>,
     position: Duration,
     paused: bool,
 ) -> Result<(), String> {
     buffer.wait_complete().map_err(|e| e.to_string())?;
-    let decoder = Decoder::builder()
-        .with_data(buffer.reader())
-        .with_hint("m4a")
-        .with_mime_type("audio/mp4")
-        .with_byte_len(buffer.total_len())
-        .build()
-        .map_err(|e| e.to_string())?;
+    let decoder = format.decoder(buffer, true)?;
     player.clear();
     player.append(Fx::new(decoder, effects.clone(), Duration::ZERO));
     player.try_seek(position).map_err(|e| e.to_string())?;

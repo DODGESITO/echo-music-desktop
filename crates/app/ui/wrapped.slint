@@ -1,0 +1,171 @@
+// Echo Wrapped: listening statistics kept on this PC (port of the Kotlin StatsModal).
+import { Theme } from "theme.slint";
+import { PillButton, SongItem, SongRow } from "widgets.slint";
+
+export struct WrappedArtist {
+    name: string,
+    minutes: string,
+    // Share of all listening, 0..1.
+    share: float,
+}
+
+component Figure inherits Rectangle {
+    in property <string> value;
+    in property <string> label;
+    border-radius: 12px;
+    background: Theme.surface;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 2px;
+        Text {
+            text: root.value;
+            color: Theme.text;
+            font-size: 22px;
+            font-weight: 700;
+        }
+        Text {
+            text: root.label;
+            color: Theme.text-secondary;
+            font-size: 12px;
+        }
+    }
+}
+
+export component WrappedDialog inherits Rectangle {
+    in property <string> minutes;
+    in property <string> hours;
+    in property <string> plays;
+    in property <string> songs;
+    in property <string> artists;
+    in property <string> streak;
+    in property <[WrappedArtist]> top-artists;
+    in property <[SongRow]> top-songs;
+    callback play-song(int);
+    callback reset;
+    callback close;
+    property <bool> armed;
+
+    background: #000000a0;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    Rectangle {
+        width: min(640px, root.width - 40px);
+        height: min(root.height - 40px, 620px);
+        border-radius: 14px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        TouchArea { }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+            VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: "Echo Wrapped";
+                    color: Theme.text;
+                    font-size: 20px;
+                    font-weight: 800;
+                }
+                Text {
+                    text: "Lo que escuchaste en esta PC. Se guarda solo aquí.";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Figure { horizontal-stretch: 1; value: root.minutes; label: "minutos · " + root.hours; }
+                Figure { horizontal-stretch: 1; value: root.plays; label: "reproducciones"; }
+                Figure { horizontal-stretch: 1; value: root.songs; label: "canciones"; }
+                Figure { horizontal-stretch: 1; value: root.artists; label: "artistas"; }
+                Figure { horizontal-stretch: 1; value: root.streak; label: "seguidos"; }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                viewport-height: lists.preferred-height;
+                lists := VerticalLayout {
+                    width: parent.width;
+                    spacing: 8px;
+                    Text {
+                        text: "TUS ARTISTAS";
+                        color: Theme.text-muted;
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 1px;
+                    }
+                    if root.top-artists.length == 0: Text {
+                        text: "Aún no hay escuchas. Las canciones cuentan al terminar.";
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    for artist[i] in root.top-artists: VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: (i + 1) + ". " + artist.name;
+                                color: Theme.text;
+                                font-size: 14px;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: artist.minutes;
+                                color: Theme.text-secondary;
+                                font-size: 12px;
+                            }
+                        }
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.surface;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * max(0.02, artist.share);
+                                border-radius: 3px;
+                                background: Theme.accent;
+                            }
+                        }
+                    }
+                    Rectangle { height: 6px; }
+                    if root.top-songs.length > 0: Text {
+                        text: "TUS CANCIONES";
+                        color: Theme.text-muted;
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 1px;
+                    }
+                    for song[i] in root.top-songs: SongItem {
+                        song: song;
+                        number: i + 1;
+                        has-menu: false;
+                        clicked => { root.play-song(i); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                // Asks twice: the statistics can't be brought back.
+                PillButton {
+                    text: root.armed ? "Sí, borrar todo" : "Borrar estadísticas";
+                    clicked => {
+                        if root.armed {
+                            root.armed = false;
+                            root.reset();
+                        } else {
+                            root.armed = true;
+                        }
+                    }
+                }
+                PillButton {
+                    text: "Cerrar";
+                    primary: true;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}

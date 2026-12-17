@@ -98,6 +98,27 @@ impl Flag {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScrobbleSettings {
+    pub listenbrainz_token: String,
+    pub lastfm_api_key: String,
+    pub lastfm_secret: String,
+    pub lastfm_session_key: String,
+    pub lastfm_username: String,
+}
+
+impl ScrobbleSettings {
+    pub fn listenbrainz_on(&self) -> bool {
+        !self.listenbrainz_token.is_empty()
+    }
+
+    pub fn lastfm_on(&self) -> bool {
+        !self.lastfm_api_key.is_empty()
+            && !self.lastfm_secret.is_empty()
+            && !self.lastfm_session_key.is_empty()
+    }
+}
+
 pub struct Preferences {
     path: PathBuf,
     values: Map<String, Value>,
@@ -296,6 +317,61 @@ impl Preferences {
     pub fn set_crossfade_seconds(&mut self, seconds: u32) {
         self.values
             .insert("crossfadeSeconds".into(), Value::from(seconds.min(15)));
+    }
+
+    /// Last.fm and ListenBrainz keys, decrypted (empty = not set).
+    pub fn scrobble(&self) -> ScrobbleSettings {
+        let reveal =
+            |key: &str| crate::secret::unprotect(&self.str_or(key, "")).unwrap_or_default();
+        ScrobbleSettings {
+            listenbrainz_token: reveal("listenBrainzToken"),
+            lastfm_api_key: self.str_or("lastFmApiKey", ""),
+            lastfm_secret: reveal("lastFmSecret"),
+            lastfm_session_key: reveal("lastFmSessionKey"),
+            lastfm_username: self.str_or("lastFmUsername", ""),
+        }
+    }
+
+    /// Saves the keys; secrets are encrypted like the Kotlin app does.
+    pub fn set_scrobble(&mut self, s: &ScrobbleSettings) -> Result<(), String> {
+        let values = [
+            (
+                "listenBrainzToken",
+                crate::secret::protect(s.listenbrainz_token.trim())?,
+            ),
+            ("lastFmApiKey", s.lastfm_api_key.trim().to_string()),
+            (
+                "lastFmSecret",
+                crate::secret::protect(s.lastfm_secret.trim())?,
+            ),
+            (
+                "lastFmSessionKey",
+                crate::secret::protect(s.lastfm_session_key.trim())?,
+            ),
+            ("lastFmUsername", s.lastfm_username.trim().to_string()),
+        ];
+        for (name, value) in values {
+            self.values.insert(name.into(), Value::from(value));
+        }
+        Ok(())
+    }
+
+    /// Folders scanned for music files on this PC.
+    pub fn local_music_folders(&self) -> Vec<String> {
+        self.values
+            .get("localMusicFolders")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn set_local_music_folders(&mut self, folders: &[String]) {
+        self.values
+            .insert("localMusicFolders".into(), Value::from(folders.to_vec()));
     }
 
     pub fn save(&self) -> io::Result<()> {

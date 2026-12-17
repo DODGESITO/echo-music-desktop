@@ -3,6 +3,8 @@
 
 mod discord;
 #[cfg(windows)]
+pub mod folder;
+#[cfg(windows)]
 mod media;
 #[cfg(windows)]
 pub mod native;

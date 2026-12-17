@@ -3,11 +3,15 @@
 
 mod account;
 mod art;
+mod backup;
+mod blocks;
 mod desktop;
 mod login;
 mod lyrics_view;
 mod menu;
+mod offline;
 mod queue;
+mod scrobble;
 mod sound;
 mod sponsor;
 
@@ -17,7 +21,7 @@ use slint::{
     Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
 };
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
@@ -75,6 +79,21 @@ struct App {
     loudness: Option<f64>,
     sleep: Option<sound::Sleep>,
     sponsor: sponsor::Sponsor,
+    /// `None` if the file could not be read (then nothing is written over it).
+    downloads: Option<store::Downloads>,
+    local: Option<store::LocalLibrary>,
+    /// Songs being downloaded, by video id.
+    downloading: HashSet<String>,
+    /// Looking for music files on this PC.
+    scanning: bool,
+    /// Asking YouTube for the names of files called by video id.
+    naming_files: bool,
+    scrobble: scrobble::Tracker,
+    scrobble_settings: store::ScrobbleSettings,
+    /// Last.fm token waiting for the user to approve Echo Music in the browser.
+    lastfm_token: Option<String>,
+    stats: Option<store::Stats>,
+    blocks: Option<store::ContentBlocks>,
 
     queue: Queue,
     repeat: RepeatMode,
@@ -182,6 +201,19 @@ fn main() {
     let playlists = Playlists::load(&dir)
         .map_err(|e| log::warn!("playlists: {e}"))
         .ok();
+    let downloads = store::Downloads::load(&dir)
+        .map_err(|e| log::warn!("downloads: {e}"))
+        .ok();
+    let local = store::LocalLibrary::load(&dir)
+        .map_err(|e| log::warn!("local library: {e}"))
+        .ok();
+    let scrobble_settings = prefs.scrobble();
+    let stats = store::Stats::load(&dir)
+        .map_err(|e| log::warn!("stats: {e}"))
+        .ok();
+    let blocks = store::ContentBlocks::load(&dir)
+        .map_err(|e| log::warn!("blocked: {e}"))
+        .ok();
 
     let ui = AppWindow::new().expect("create window");
     art::init(&ui, agent.clone());
@@ -208,6 +240,16 @@ fn main() {
             loudness: None,
             sleep: None,
             sponsor: sponsor::Sponsor::default(),
+            downloads,
+            local,
+            downloading: HashSet::new(),
+            scanning: false,
+            naming_files: false,
+            scrobble: scrobble::Tracker::default(),
+            scrobble_settings,
+            lastfm_token: None,
+            stats,
+            blocks,
             queue: Queue::default(),
             autoplay: false,
             radio_loading: None,
@@ -267,6 +309,11 @@ fn main() {
         height.clamp(600, 2160) as f32,
     ));
     with_app(sound::init);
+    with_app(|app, ui| {
+        scrobble::show_settings(app, ui);
+        blocks::show_settings(app, ui);
+        offline::scan_on_start(app, ui);
+    });
     with_app(|app, ui| desktop::init(app, ui, !start_hidden));
     // Keeps running with the window hidden in the tray, until "Salir".
     slint::run_event_loop_until_quit().expect("run event loop");
@@ -307,6 +354,58 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_sleep_menu(|x, y| {
         with_app(|app, ui| sound::open_sleep_menu(app, ui, x, y));
+    });
+    ui.on_listenbrainz_save(|token| {
+        with_app(|app, ui| scrobble::listenbrainz_save(app, ui, token.to_string()));
+    });
+    ui.on_lastfm_save_keys(|key, secret| {
+        with_app(|app, ui| {
+            scrobble::lastfm_save_keys(app, ui, key.to_string(), secret.to_string())
+        });
+    });
+    ui.on_lastfm_connect(|| {
+        with_app(scrobble::lastfm_connect);
+    });
+    ui.on_lastfm_finish(|| {
+        with_app(scrobble::lastfm_finish);
+    });
+    ui.on_lastfm_disconnect(|| {
+        with_app(scrobble::lastfm_disconnect);
+    });
+    ui.on_show_wrapped(|| {
+        with_app(scrobble::show_wrapped);
+    });
+    ui.on_wrapped_reset(|| {
+        with_app(scrobble::reset_stats);
+    });
+    ui.on_content_options_changed(|| {
+        with_app(blocks::options_changed);
+    });
+    ui.on_unblock_artist(|index| {
+        with_app(|app, ui| blocks::unblock_artist(app, ui, index.max(0) as usize));
+    });
+    ui.on_undislike(|index| {
+        with_app(|app, ui| blocks::undislike(app, ui, index.max(0) as usize));
+    });
+    ui.on_backup_export(|| {
+        with_app(backup::export);
+    });
+    ui.on_backup_import(|| {
+        with_app(backup::import);
+    });
+    ui.on_local_add_folder(|| {
+        let owner = with_app(|_, ui| desktop::hwnd(ui.window())).flatten();
+        thread::spawn(move || {
+            if let Some(folder) = desktop::folder::pick(owner, "Elige una carpeta con música") {
+                later(move |app, ui| offline::add_folder(app, ui, folder));
+            }
+        });
+    });
+    ui.on_local_rescan(|| {
+        with_app(offline::scan);
+    });
+    ui.on_local_clear_folders(|| {
+        with_app(offline::clear_folders);
     });
     ui.on_menu_action(|action| {
         with_app(|app, ui| menu::action(app, ui, &action));
@@ -441,12 +540,7 @@ fn wire_callbacks(ui: &AppWindow) {
         });
     });
     ui.on_next(|| {
-        with_app(|app, ui| {
-            if let Some(i) = app.queue.next_index(next_button_repeat(app.repeat)) {
-                app.queue.jump(i);
-                start_current(app, ui, None);
-            }
-        });
+        with_app(play_next);
     });
     ui.on_seek(|fraction| {
         with_app(|app, ui| {
@@ -619,6 +713,7 @@ fn search(app: &mut App, ui: &AppWindow, query: String) {
             ui.set_searching(false);
             match result {
                 Ok(songs) => {
+                    let songs = blocks::filter_songs(app, songs, true);
                     if songs.is_empty() {
                         ui.set_search_message("No se encontraron canciones.".into());
                     }
@@ -836,14 +931,27 @@ fn show_library(app: &mut App, ui: &AppWindow) {
         ui.set_library_playlists(ModelRc::new(VecModel::from(playlist_rows)));
         return;
     }
-    let songs: Vec<Song> = app
-        .library
-        .as_ref()
-        .map(|l| {
-            let list = if tab == 0 { l.favorites() } else { l.history() };
-            list.iter().map(saved_to_song).collect()
-        })
-        .unwrap_or_default();
+    let songs: Vec<Song> = match tab {
+        3 => offline::downloaded_songs(app),
+        4 => offline::local_songs(app),
+        _ => app
+            .library
+            .as_ref()
+            .map(|l| {
+                let list = if tab == 0 { l.favorites() } else { l.history() };
+                list.iter().map(saved_to_song).collect()
+            })
+            .unwrap_or_default(),
+    };
+    ui.set_library_summary(
+        match tab {
+            3 => offline::downloads_summary(app),
+            4 => offline::local_summary(app),
+            _ => String::new(),
+        }
+        .into(),
+    );
+    ui.set_local_folders(!app.prefs.local_music_folders().is_empty());
     ui.set_library_songs(rows(&songs));
     app.lists.insert("library".into(), songs);
 }
@@ -912,6 +1020,21 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
 
     sponsor::load(app, &song.video_id);
     let token = app.engine.prepare(song.duration);
+    if let Some(path) = offline::file_for(app, &song.video_id) {
+        app.loudness = None;
+        let (normalize, preset) = sound::gain_settings(app);
+        app.engine
+            .set_gain(sound::gain_for(None, normalize, &preset));
+        app.engine.load_file(token, &path, song.duration, resume);
+        return;
+    }
+    if store::is_local(&song.video_id) {
+        app.engine.fail(
+            token,
+            "El archivo de esta canción ya no está en tu PC.".into(),
+        );
+        return;
+    }
     let (yt, engine) = (app.yt.clone(), app.engine.clone());
     let (normalize, loudness_preset) = sound::gain_settings(app);
     thread::spawn(move || {
@@ -997,6 +1120,14 @@ fn update_controls(app: &App, ui: &AppWindow) {
     );
 }
 
+/// The "next" button: the next song of the queue, if there is one.
+fn play_next(app: &mut App, ui: &AppWindow) {
+    if let Some(i) = app.queue.next_index(next_button_repeat(app.repeat)) {
+        app.queue.jump(i);
+        start_current(app, ui, None);
+    }
+}
+
 fn show_queue(app: &App, ui: &AppWindow) {
     ui.set_queue(rows(app.queue.songs()));
     ui.set_now_index(app.queue.index().map_or(-1, |i| i as i32));
@@ -1030,6 +1161,7 @@ fn maybe_extend_radio(app: &mut App) {
             }
             match result {
                 Ok(songs) => {
+                    let songs = blocks::filter_songs(app, songs, false);
                     let added = app.queue.append(songs);
                     log::info!("radio for {seed}: {added} songs added");
                     show_queue(app, ui);
@@ -1210,6 +1342,7 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     if playing {
         sponsor::check(app, ui, status.position, duration);
     }
+    scrobble::tick(app, status.position, duration, playing);
     if !duration.is_zero() {
         ui.set_duration_text(format_time(duration).into());
     }
@@ -1223,6 +1356,7 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     }
     if status.state == PlaybackState::Ended && app.ended_token != Some(token) {
         app.ended_token = Some(token);
+        scrobble::song_ended(app, duration);
         if !sound::stop_at_song_end(app, ui) {
             handle_ended(app, ui);
         }
@@ -1244,9 +1378,14 @@ fn run_demo(ui: &AppWindow, query: String) {
         {
             started = true;
             ui.invoke_play_list("search".into(), 0);
-            // Test hook: ECHO_MUSIC_MENU=1 opens the first result's menu, =picker the playlist window.
+            // Test hook: ECHO_MUSIC_MENU=1 opens the first result's menu, =picker the playlist window,
+            // =download downloads it.
             if let Ok(menu) = std::env::var("ECHO_MUSIC_MENU") {
                 ui.invoke_song_menu("search".into(), 0, 900.0, 160.0);
+                if menu == "download" {
+                    ui.invoke_menu_action("download".into());
+                    ui.set_menu_open(false);
+                }
                 if menu == "picker" {
                     ui.invoke_menu_action("playlist".into());
                     ui.set_menu_open(false);
@@ -1309,13 +1448,19 @@ fn shelves(app: &mut App, prefix: &str, list: &[Shelf]) -> ModelRc<ShelfData> {
     let key_prefix = format!("{prefix}/");
     app.lists.retain(|k, _| !k.starts_with(&key_prefix));
     let mut out = Vec::new();
+    // Inicio and Explorar hide what the user blocked; artist and album pages show everything.
+    let filter = prefix != "detail";
     for (i, shelf) in list.iter().enumerate() {
+        let items = if filter {
+            blocks::filter_items(app, &shelf.items)
+        } else {
+            shelf.items.clone()
+        };
+        if items.is_empty() {
+            continue;
+        }
         if shelf.is_song_list() {
-            let songs: Vec<Song> = shelf
-                .items
-                .iter()
-                .filter_map(|it| it.song.clone())
-                .collect();
+            let songs: Vec<Song> = items.iter().filter_map(|it| it.song.clone()).collect();
             let columns: Vec<SongColumn> = songs
                 .chunks(SHELF_COLUMN_ROWS)
                 .enumerate()
@@ -1332,7 +1477,7 @@ fn shelves(app: &mut App, prefix: &str, list: &[Shelf]) -> ModelRc<ShelfData> {
                 columns: ModelRc::new(VecModel::from(columns)),
             });
         } else {
-            let cards: Vec<CardData> = shelf.items.iter().map(|it| card(app, it)).collect();
+            let cards: Vec<CardData> = items.iter().map(|it| card(app, it)).collect();
             out.push(ShelfData {
                 title: shelf.title.as_str().into(),
                 is_songs: false,
@@ -1436,6 +1581,7 @@ fn session_to_song(s: &SessionSong) -> Song {
         thumbnail: Some(s.thumbnail.clone()).filter(|t| !t.is_empty()),
         explicit: s.explicit,
         unavailable: false,
+        video: false,
     }
 }
 

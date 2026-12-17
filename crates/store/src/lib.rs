@@ -8,21 +8,30 @@
 //! - A file that cannot be read is renamed to `<name>.broken-<time>` instead of being overwritten.
 
 mod account;
+pub mod backup;
+mod blocks;
+mod downloads;
 mod equalizer;
 mod files;
 mod library;
+mod local;
 mod playlists;
 mod preferences;
 pub mod secret;
 mod session;
+mod stats;
 
 pub use account::{Account, clear_account, load_account, save_account};
+pub use blocks::{BlockedArtist, ContentBlocks, DislikedSong};
+pub use downloads::{DownloadedSong, Downloads};
 pub use equalizer::{CUSTOM as EQ_CUSTOM, EqualizerSettings, PRESETS as EQ_PRESETS};
 pub use files::data_dir;
 pub use library::{Library, SavedSong};
+pub use local::{LOCAL_PREFIX, LocalLibrary, LocalTrack, id_for as local_id, is_local};
 pub use playlists::{Playlists, UserPlaylist};
-pub use preferences::{Flag, Preferences, RepeatMode, TranslationSettings};
+pub use preferences::{Flag, Preferences, RepeatMode, ScrobbleSettings, TranslationSettings};
 pub use session::{PlaybackSession, SessionArtist, SessionSong, load_session, save_session};
+pub use stats::{SongPlayRecord, Stats, WrappedSummary};
 
 /// Milliseconds since 1970, as the Kotlin app stores times.
 pub fn now_millis() -> i64 {

@@ -1,6 +1,6 @@
 # Plan de trabajo: Echo Music para PC en Rust + Slint
 
-Estado: **aprobado el 2026-12-10**. Fases 0 a 3 terminadas el 2026-12-10 y la 4 el 2026-12-14 (ver "Avance").
+Estado: **aprobado el 2026-12-10**. Fases 0 a 3 terminadas el 2026-12-10, la 4 el 2026-12-14 y la 5 el 2026-12-17 (ver "Avance").
 
 ## Objetivo
 
@@ -134,6 +134,18 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 - Sección "Ventana y sistema" en Ajustes con todas estas opciones.
 - Mediciones: **60–66 MB de RAM** reproduciendo con la isla, **~77 MB** con isla y mini reproductor abiertos; 0,1 % de CPU.
 - Pendiente de probar con clics reales: la bandeja, los botones de la barra de tareas, pasar el mouse sobre la isla, arrastrar el mini reproductor y Discord (en las pruebas se apagó para no publicar nada en tu perfil).
+
+### Fase 5 (2026-12-17)
+- Sonido: ecualizador de 10 bandas con los mismos ajustes que Kotlin (y el mismo `equalizer.json`), velocidad de 0,5× a 2× sin cambiar el tono de la voz, transición suave entre canciones (0–15 s), normalización del volumen con el nivel que YouTube da a cada canción y los niveles Bajo/Normal/Alto/Muy alto (misma fórmula que Kotlin). Todo pasa por una etapa de efectos propia entre el decodificador y la salida.
+- Temporizador para pausar en 5–90 minutos o al terminar la canción, en la barra del reproductor.
+- SponsorBlock (apagado al inicio, como en Kotlin): salta intros, finales, patrocinios y partes sin música.
+- Descargas: "Descargar" en el menú de cada canción. Se guardan como `<id>.m4a` en la misma carpeta y con el mismo `downloads.json` que Kotlin, y se reproducen desde el disco sin internet. Pestaña "Descargas" en Biblioteca.
+- Música de la PC: pestaña "En tu PC" para elegir carpetas. Lee MP3, M4A, FLAC, OGG, WAV, AIFF y ALAC con sus etiquetas y carátulas, con el mismo `local_library.json` e ids que Kotlin, y busca otra vez al abrir. Los archivos nombrados con el código de un video (playlists bajadas de YouTube Music) toman título, artista y portada de YouTube, una sola vez.
+- Last.fm (con tu propia API key, autorizando en el navegador) y ListenBrainz (con tu token): "escuchando ahora" y la escucha al oír la mitad o 4 minutos, con las mismas reglas que Kotlin. Claves cifradas igual que en Kotlin.
+- Echo Wrapped: minutos, reproducciones, artistas y canciones más escuchadas, y racha de días, con el mismo `stats.json`.
+- Contenido: ocultar canciones explícitas y videos musicales, "No me gusta" y bloquear artistas desde el menú de cada canción (mismo `blocked.json`), con la lista para deshacerlo en Ajustes.
+- Copias de seguridad en .zip con el mismo formato que Kotlin: no incluyen la cuenta de YouTube, las descargas ni las claves, y al restaurar se conservan las claves de esta PC.
+- Los reintentos cuando YouTube está ocupado ya venían de la Fase 1.
 
 ## Qué necesitaba aprobación (aprobado)
 

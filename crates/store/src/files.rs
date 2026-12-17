@@ -23,10 +23,12 @@ pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
+    // Notepad and PowerShell may save with a byte order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     if text.trim().is_empty() {
         return Ok(None);
     }
-    match serde_json::from_str(&text) {
+    match serde_json::from_str(text) {
         Ok(value) => Ok(Some(value)),
         Err(error) => {
             let aside = path.with_extension(format!("json.broken-{}", crate::now_millis()));

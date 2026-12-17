@@ -67,6 +67,59 @@ impl StreamBuffer {
         buffer
     }
 
+    /// Reads a file from disk on a new thread; playback can start before it is all read.
+    pub fn from_file(path: std::path::PathBuf) -> io::Result<Self> {
+        let total = std::fs::metadata(&path)?.len();
+        let buffer = StreamBuffer {
+            inner: Arc::new(Inner {
+                state: Mutex::new(State {
+                    bytes: Vec::with_capacity(total as usize),
+                    total,
+                    ..State::default()
+                }),
+                changed: Condvar::new(),
+                cancelled: AtomicBool::new(false),
+            }),
+        };
+        let worker = buffer.clone();
+        thread::Builder::new()
+            .name("audio-file".into())
+            .spawn(move || worker.read_file(&path))?;
+        Ok(buffer)
+    }
+
+    fn read_file(&self, path: &std::path::Path) {
+        let result = std::fs::File::open(path).and_then(|mut file| {
+            let mut chunk = vec![0u8; 256 * 1024];
+            loop {
+                if self.is_cancelled() {
+                    return Ok(());
+                }
+                let read = file.read(&mut chunk)?;
+                if read == 0 {
+                    return Ok(());
+                }
+                self.inner
+                    .state
+                    .lock()
+                    .unwrap()
+                    .bytes
+                    .extend_from_slice(&chunk[..read]);
+                self.inner.changed.notify_all();
+            }
+        });
+        let mut state = self.inner.state.lock().unwrap();
+        match result {
+            Ok(()) => {
+                state.total = state.bytes.len() as u64;
+                state.done = true;
+            }
+            Err(error) => state.error = Some(error.to_string()),
+        }
+        drop(state);
+        self.inner.changed.notify_all();
+    }
+
     /// Stops the download and wakes any reader, which then gets an error.
     pub fn cancel(&self) {
         self.inner.cancelled.store(true, Ordering::SeqCst);
@@ -96,6 +149,24 @@ impl StreamBuffer {
             }
             state = self.inner.changed.wait(state).unwrap();
         }
+    }
+
+    /// Bytes received so far.
+    pub fn received(&self) -> u64 {
+        self.inner.state.lock().unwrap().bytes.len() as u64
+    }
+
+    /// Waits for the whole file and writes it to `path` (through a temporary file, so a
+    /// failure never leaves half a song). Returns its size.
+    pub fn save_to(&self, path: &std::path::Path) -> io::Result<u64> {
+        self.wait_complete()?;
+        let partial = path.with_extension("part");
+        {
+            let state = self.inner.state.lock().unwrap();
+            std::fs::write(&partial, &state.bytes)?;
+        }
+        std::fs::rename(&partial, path)?;
+        Ok(std::fs::metadata(path)?.len())
     }
 
     /// A reader positioned at the start of the file.

@@ -146,6 +146,14 @@ impl YtMusic {
     }
 
     /// Songs similar to `video_id` (YouTube Music's radio), starting with that song.
+    /// Title, artists, album and cover of one song, read from the top of its radio.
+    pub fn song(&self, video_id: &str) -> Result<Option<Song>, Error> {
+        Ok(self
+            .radio(video_id)?
+            .into_iter()
+            .find(|s| s.video_id == video_id))
+    }
+
     pub fn radio(&self, video_id: &str) -> Result<Vec<Song>, Error> {
         let response = self.next_raw(
             Some(video_id),
@@ -347,6 +355,7 @@ fn parse_panel_video(r: &Value) -> Option<Song> {
         thumbnail: thumbnail_of(&r["thumbnail"]),
         explicit: false,
         unavailable: r.get("unplayableText").is_some(),
+        video: crate::models::is_video(&r["navigationEndpoint"]),
     })
 }
 

@@ -180,6 +180,11 @@ pub fn url(raw: &str, px: u32) -> String {
     format!("{}#{px}", ytmusic::resize_thumbnail(raw, px))
 }
 
+/// Address of a picture on this PC, for covers taken from music files.
+pub fn file_url(path: &str) -> String {
+    format!("file:///{}", path.replace('\\', "/"))
+}
+
 /// Splits [`url`]'s result into the address to download and the size to decode to.
 fn split_size(url: &str) -> (&str, u32) {
     match url
@@ -193,14 +198,25 @@ fn split_size(url: &str) -> (&str, u32) {
 
 fn fetch(agent: &ureq::Agent, url: &str) -> Result<Pixels, String> {
     let (url, px) = split_size(url);
+    let bytes = match url.strip_prefix("file:///") {
+        Some(path) => std::fs::read(path).map_err(|e| e.to_string())?,
+        None => download(agent, url)?,
+    };
+    decode(&bytes, px)
+}
+
+fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
     let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
-    let bytes = response
+    response
         .body_mut()
         .with_config()
         .limit(4 * 1024 * 1024)
         .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    let mut img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+fn decode(bytes: &[u8], px: u32) -> Result<Pixels, String> {
+    let mut img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     // Covers are shown square and cropped: shrink until the short side is `px`.
     let short = img.width().min(img.height()).max(1);
     if short > px {

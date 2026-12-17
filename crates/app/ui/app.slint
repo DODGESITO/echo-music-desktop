@@ -5,6 +5,8 @@ import { MiniPlayer, Island } from "popups.slint";
 import { SongMenu, MenuEntry } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
+import { WrappedArtist, WrappedDialog } from "wrapped.slint";
+export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
@@ -524,6 +526,12 @@ export component AppWindow inherits Window {
 
     // Biblioteca: 0 favorites, 1 history, 2 playlists
     in-out property <int> library-tab;
+    // Downloads (tab 3) and music on this PC (tab 4)
+    in property <string> library-summary;
+    in property <bool> local-folders;
+    callback local-add-folder;
+    callback local-rescan;
+    callback local-clear-folders;
     in property <[SongRow]> library-songs;
     in property <[SongRow]> library-playlists;
 
@@ -560,6 +568,39 @@ export component AppWindow inherits Window {
     in-out property <bool> au-sponsor;
     callback audio-options-changed;
     in-out property <bool> eq-open;
+    // Content filters and blocks
+    in-out property <bool> hide-explicit;
+    in-out property <bool> hide-videos;
+    in property <[string]> blocked-artists;
+    in property <[string]> disliked-songs;
+    callback content-options-changed;
+    callback unblock-artist(int);
+    callback undislike(int);
+    // Backups
+    callback backup-export;
+    callback backup-import;
+    // Last.fm, ListenBrainz and Echo Wrapped
+    in property <bool> lb-connected;
+    in property <string> lf-api-key;
+    in property <bool> lf-has-secret;
+    in property <string> lf-user;
+    in property <bool> lf-pending;
+    callback listenbrainz-save(string);
+    callback lastfm-save-keys(string, string);
+    callback lastfm-connect;
+    callback lastfm-finish;
+    callback lastfm-disconnect;
+    callback show-wrapped;
+    in-out property <bool> wrapped-open;
+    in property <string> wr-minutes;
+    in property <string> wr-hours;
+    in property <string> wr-plays;
+    in property <string> wr-songs;
+    in property <string> wr-artists;
+    in property <string> wr-streak;
+    in property <[WrappedArtist]> wr-top-artists;
+    in property <[SongRow]> wr-top-songs;
+    callback wrapped-reset;
     in property <bool> eq-enabled;
     in property <[float]> eq-gains;
     in property <string> eq-preset;
@@ -686,7 +727,9 @@ export component AppWindow inherits Window {
                 return reject;
             }
             if (event.text == Key.Escape) {
-                if (root.eq-open) {
+                if (root.wrapped-open) {
+                    root.wrapped-open = false;
+                } else if (root.eq-open) {
                     root.eq-open = false;
                 } else if (root.picker-open) {
                     root.picker-open = false;
@@ -932,23 +975,57 @@ export component AppWindow inherits Window {
                                     selected: root.library-tab == 2;
                                     clicked => { root.library-tab = 2; root.library-tab-changed(2); }
                                 }
+                                Chip {
+                                    text: "Descargas";
+                                    selected: root.library-tab == 3;
+                                    clicked => { root.library-tab = 3; root.library-tab-changed(3); }
+                                }
+                                Chip {
+                                    text: "En tu PC";
+                                    selected: root.library-tab == 4;
+                                    clicked => { root.library-tab = 4; root.library-tab-changed(4); }
+                                }
                             }
-                            if root.library-tab < 2 && root.library-songs.length > 0: HorizontalLayout {
+                            if root.library-tab >= 3 && root.library-summary != "": Text {
+                                text: root.library-summary;
+                                color: Theme.text-secondary;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                            if root.library-tab != 2: HorizontalLayout {
                                 alignment: start;
                                 spacing: 10px;
-                                PillButton {
+                                if root.library-songs.length > 0: PillButton {
                                     text: "Reproducir";
                                     icon: Icons.play;
                                     primary: true;
                                     clicked => { root.play-list("library", 0); }
                                 }
+                                if root.library-tab == 4: PillButton {
+                                    text: "Añadir carpeta";
+                                    icon: Icons.folder;
+                                    clicked => { root.local-add-folder(); }
+                                }
+                                if root.library-tab == 4 && root.local-folders: PillButton {
+                                    text: "Buscar de nuevo";
+                                    icon: Icons.refresh;
+                                    clicked => { root.local-rescan(); }
+                                }
+                                if root.library-tab == 4 && root.local-folders: PillButton {
+                                    text: "Quitar carpetas";
+                                    icon: Icons.close;
+                                    clicked => { root.local-clear-folders(); }
+                                }
                             }
-                            if root.library-tab < 2 && root.library-songs.length == 0: Text {
-                                text: root.library-tab == 0 ? "Aún no tienes favoritos. Toca el corazón en el reproductor para guardar una canción." : "Aquí aparecerán las canciones que escuches.";
+                            if root.library-tab != 2 && root.library-songs.length == 0: Text {
+                                text: root.library-tab == 0 ? "Aún no tienes favoritos. Toca el corazón en el reproductor para guardar una canción."
+                                    : root.library-tab == 1 ? "Aquí aparecerán las canciones que escuches."
+                                    : root.library-tab == 3 ? "Descarga canciones desde su menú (⋯) para escucharlas sin internet."
+                                    : "Tus archivos de música (MP3, M4A, FLAC, OGG, WAV) aparecerán aquí.";
                                 color: Theme.text-secondary;
                                 wrap: word-wrap;
                             }
-                            if root.library-tab < 2: ListView {
+                            if root.library-tab != 2: ListView {
                                 vertical-stretch: 1;
                                 for song[i] in root.library-songs: SongItem {
                                     song: song;
@@ -1008,6 +1085,26 @@ export component AppWindow inherits Window {
                             au-sponsor <=> root.au-sponsor;
                             audio-options-changed => { root.audio-options-changed(); }
                             show-equalizer => { root.show-equalizer(); }
+                            lb-connected: root.lb-connected;
+                            lf-api-key: root.lf-api-key;
+                            lf-has-secret: root.lf-has-secret;
+                            lf-user: root.lf-user;
+                            lf-pending: root.lf-pending;
+                            listenbrainz-save(t) => { root.listenbrainz-save(t); }
+                            lastfm-save-keys(k, s) => { root.lastfm-save-keys(k, s); }
+                            lastfm-connect => { root.lastfm-connect(); }
+                            lastfm-finish => { root.lastfm-finish(); }
+                            lastfm-disconnect => { root.lastfm-disconnect(); }
+                            show-wrapped => { root.show-wrapped(); }
+                            hide-explicit <=> root.hide-explicit;
+                            hide-videos <=> root.hide-videos;
+                            blocked-artists: root.blocked-artists;
+                            disliked-songs: root.disliked-songs;
+                            content-options-changed => { root.content-options-changed(); }
+                            unblock-artist(i) => { root.unblock-artist(i); }
+                            undislike(i) => { root.undislike(i); }
+                            backup-export => { root.backup-export(); }
+                            backup-import => { root.backup-import(); }
                             sys-startup-supported: root.sys-startup-supported;
                             system-options-changed => { root.system-options-changed(); }
                             save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
@@ -1170,6 +1267,19 @@ export component AppWindow inherits Window {
         preset-picked(name) => { root.eq-preset-picked(name); }
         band-moved(band, gain) => { root.eq-band-moved(band, gain); }
         close => { root.eq-open = false; keys.focus(); }
+    }
+    if root.wrapped-open: WrappedDialog {
+        minutes: root.wr-minutes;
+        hours: root.wr-hours;
+        plays: root.wr-plays;
+        songs: root.wr-songs;
+        artists: root.wr-artists;
+        streak: root.wr-streak;
+        top-artists: root.wr-top-artists;
+        top-songs: root.wr-top-songs;
+        play-song(i) => { root.play-list("wrapped", i); }
+        reset => { root.wrapped-reset(); }
+        close => { root.wrapped-open = false; keys.focus(); }
     }
     if root.picker-open: Rectangle {
         background: #000000a0;

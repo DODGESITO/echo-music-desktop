@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 ureq.workspace = true
 log.workspace = true
-rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3", "symphonia-flac", "symphonia-ogg", "symphonia-vorbis", "symphonia-wav", "symphonia-pcm", "symphonia-aiff", "symphonia-alac"] }
 
 [dev-dependencies]
 ytmusic.workspace = true

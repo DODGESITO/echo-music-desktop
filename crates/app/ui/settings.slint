@@ -74,6 +74,29 @@ export component SettingsPage inherits ScrollView {
     callback audio-options-changed;
     callback show-equalizer;
     callback system-options-changed;
+    // Content filters and blocks
+    in-out property <bool> hide-explicit;
+    in-out property <bool> hide-videos;
+    in property <[string]> blocked-artists;
+    in property <[string]> disliked-songs;
+    callback content-options-changed;
+    callback unblock-artist(int);
+    callback undislike(int);
+    // Backups
+    callback backup-export;
+    callback backup-import;
+    // Last.fm and ListenBrainz
+    in property <bool> lb-connected;
+    in property <string> lf-api-key;
+    in property <bool> lf-has-secret;
+    in property <string> lf-user;
+    in property <bool> lf-pending;
+    callback listenbrainz-save(string);
+    callback lastfm-save-keys(string, string);
+    callback lastfm-connect;
+    callback lastfm-finish;
+    callback lastfm-disconnect;
+    callback show-wrapped;
     // Service, language, model and a new key ("" keeps the saved one).
     callback save-translation(int, string, string, string);
     callback clear-translation-key;
@@ -455,6 +478,181 @@ export component SettingsPage inherits ScrollView {
             if root.tr-status != "": Note {
                 text: root.tr-status;
                 color: Theme.text-muted;
+            }
+        }
+        Section {
+            title: "CONTENIDO";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Ocultar canciones explícitas"; color: Theme.text; font-size: 14px; }
+                    Note { text: "No aparecen en Inicio, búsquedas ni radios."; }
+                }
+                Switch {
+                    checked <=> root.hide-explicit;
+                    toggled => { root.content-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Ocultar videos musicales"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Solo canciones en Inicio y radios. Las búsquedas siguen mostrando videos."; }
+                }
+                Switch {
+                    checked <=> root.hide-videos;
+                    toggled => { root.content-options-changed(); }
+                }
+            }
+            Text {
+                text: "Artistas bloqueados";
+                color: Theme.text;
+                font-size: 14px;
+            }
+            if root.blocked-artists.length == 0: Note { text: "Ninguno. Bloquea un artista desde el menú (⋯) de una de sus canciones."; }
+            for name[i] in root.blocked-artists: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: name;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                PillButton {
+                    text: "Desbloquear";
+                    clicked => { root.unblock-artist(i); }
+                }
+            }
+            Text {
+                text: "No me gusta";
+                color: Theme.text;
+                font-size: 14px;
+            }
+            if root.disliked-songs.length == 0: Note { text: "Ninguna. Usa «No me gusta» en el menú (⋯) de una canción para no verla más."; }
+            for title[i] in root.disliked-songs: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: title;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                PillButton {
+                    text: "Quitar";
+                    clicked => { root.undislike(i); }
+                }
+            }
+        }
+        Section {
+            title: "COPIA DE SEGURIDAD";
+            Note { text: "Guarda en un .zip tus playlists, favoritos, historial, estadísticas, ajustes, ecualizador y bloqueos. Es el mismo formato de la versión anterior de Echo Music. No incluye tu cuenta de YouTube ni las claves."; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                PillButton {
+                    text: "Crear copia…";
+                    primary: true;
+                    clicked => { root.backup-export(); }
+                }
+                PillButton {
+                    text: "Restaurar copia…";
+                    clicked => { root.backup-import(); }
+                }
+            }
+        }
+        Section {
+            title: "CUENTAS DE ESCUCHA";
+            Note { text: "Guarda lo que escuchas en Last.fm o ListenBrainz. Una canción cuenta al oír la mitad o 4 minutos. Las claves se guardan cifradas en esta PC."; }
+            Text { text: "ListenBrainz"; color: Theme.text; font-size: 14px; }
+            HorizontalLayout {
+                spacing: 10px;
+                lb-token := LineEdit {
+                    horizontal-stretch: 1;
+                    input-type: InputType.password;
+                    placeholder-text: root.lb-connected ? "Conectado (pega otro token para cambiarlo)" : "Pega tu token de listenbrainz.org/settings";
+                }
+                PillButton {
+                    text: "Guardar";
+                    primary: true;
+                    clicked => {
+                        root.listenbrainz-save(lb-token.text);
+                        lb-token.text = "";
+                    }
+                }
+                if root.lb-connected: PillButton {
+                    text: "Desconectar";
+                    icon: Icons.close;
+                    clicked => { root.listenbrainz-save(""); }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            Text {
+                text: root.lf-user != "" ? "Last.fm: conectado como " + root.lf-user : "Last.fm";
+                color: Theme.text;
+                font-size: 14px;
+            }
+            Note { text: "Crea una cuenta de API en last.fm/api/account/create y pega aquí su API key y su secret."; }
+            HorizontalLayout {
+                spacing: 10px;
+                lf-key := LineEdit {
+                    horizontal-stretch: 1;
+                    text: root.lf-api-key;
+                    placeholder-text: "API key";
+                }
+                lf-secret := LineEdit {
+                    horizontal-stretch: 1;
+                    input-type: InputType.password;
+                    placeholder-text: root.lf-has-secret ? "Secret (ya guardado)" : "Secret";
+                }
+                PillButton {
+                    text: "Guardar";
+                    clicked => {
+                        root.lastfm-save-keys(lf-key.text, lf-secret.text);
+                        lf-secret.text = "";
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if root.lf-user == "" && !root.lf-pending: PillButton {
+                    text: "Conectar con Last.fm";
+                    primary: true;
+                    clicked => { root.lastfm-connect(); }
+                }
+                if root.lf-pending: PillButton {
+                    text: "Ya lo autoricé";
+                    primary: true;
+                    clicked => { root.lastfm-finish(); }
+                }
+                if root.lf-user != "" || root.lf-pending: PillButton {
+                    text: "Desconectar";
+                    icon: Icons.close;
+                    clicked => { root.lastfm-disconnect(); }
+                }
+            }
+        }
+        Section {
+            title: "ESTADÍSTICAS";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Echo Wrapped"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Tus minutos, artistas y canciones más escuchadas en esta PC."; }
+                }
+                PillButton {
+                    text: "Ver";
+                    horizontal-stretch: 0;
+                    clicked => { root.show-wrapped(); }
+                }
             }
         }
         Section {

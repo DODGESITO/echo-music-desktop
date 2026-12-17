@@ -18,6 +18,8 @@ pub struct Song {
     pub explicit: bool,
     /// Shown greyed out by YouTube (for example, not available in this country).
     pub unavailable: bool,
+    /// A music video (official or uploaded by a user) rather than the audio track.
+    pub video: bool,
 }
 
 impl Song {
@@ -254,7 +256,21 @@ pub(crate) fn parse_list_item(r: &Value) -> Option<Song> {
     }
     song.thumbnail = thumbnail_of(&r["thumbnail"]);
     song.explicit = has_explicit_badge(&r["badges"]);
+    let play = &r["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]["musicPlayButtonRenderer"]
+        ["playNavigationEndpoint"];
+    let title_link = &flex_runs(r, 0)
+        .first()
+        .map_or(&Value::Null, |run| &run["navigationEndpoint"]);
+    song.video = is_video(play) || is_video(title_link);
     Some(song)
+}
+
+/// True when a watch link opens a music video ("OMV", "UGC"...) instead of a song ("ATV").
+pub(crate) fn is_video(endpoint: &Value) -> bool {
+    endpoint["watchEndpoint"]["watchEndpointMusicSupportedConfigs"]["watchEndpointMusicConfig"]
+        ["musicVideoType"]
+        .as_str()
+        .is_some_and(|t| t != "MUSIC_VIDEO_TYPE_ATV")
 }
 
 fn has_explicit_badge(badges: &Value) -> bool {
@@ -291,6 +307,7 @@ pub(crate) fn parse_two_row_item(r: &Value) -> Option<Item> {
             artist_id,
             thumbnail: thumbnail.clone(),
             explicit: has_explicit_badge(&r["subtitleBadges"]),
+            video: is_video(nav),
             ..Song::default()
         };
         return Some(Item {
