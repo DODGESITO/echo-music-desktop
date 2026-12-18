@@ -477,8 +477,8 @@ fn apply_track(app: &mut App, ui: &AppWindow, track: &Value, position_ms: i64, p
     let current = app.queue.current().map(|s| s.video_id.clone());
     let status = app.engine.status();
     // A restored or finished song is not loaded: start it like a new one.
-    let loaded = app.resume.is_none()
-        && !matches!(status.state, PlaybackState::Idle | PlaybackState::Ended);
+    let loaded =
+        app.resume.is_none() && !matches!(status.state, PlaybackState::Idle | PlaybackState::Ended);
     if current.as_deref() != Some(song.video_id.as_str()) || !loaded {
         if current.as_deref() != Some(song.video_id.as_str()) {
             app.queue.set(vec![song], 0, false);
