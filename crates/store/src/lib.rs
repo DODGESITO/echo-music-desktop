@@ -18,6 +18,7 @@ mod library;
 mod local;
 mod playlists;
 mod preferences;
+mod recognition;
 pub mod secret;
 mod session;
 mod spotify;
@@ -33,6 +34,7 @@ pub use library::{Library, SavedSong};
 pub use local::{LOCAL_PREFIX, LocalLibrary, LocalTrack, id_for as local_id, is_local};
 pub use playlists::{Playlists, UserPlaylist};
 pub use preferences::{Flag, Preferences, RepeatMode, ScrobbleSettings, TranslationSettings};
+pub use recognition::{RecognitionHistory, RecognizedSong};
 pub use session::{PlaybackSession, SessionArtist, SessionSong, load_session, save_session};
 pub use spotify::{
     SpotifyAccount, clear_spotify, load_spotify, save_spotify, spotify_browser_profile,

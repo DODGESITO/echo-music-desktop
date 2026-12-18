@@ -521,6 +521,33 @@ pub fn local_time_hm() -> String {
     format!("{:02}:{:02}", t.wHour, t.wMinute)
 }
 
+/// Minutes to add to UTC to get this PC's local time.
+#[cfg(windows)]
+pub fn local_offset_minutes() -> i64 {
+    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
+    // SAFETY: both calls only write the struct they are given.
+    let (local, utc) = unsafe {
+        let mut l = std::mem::zeroed();
+        let mut u = std::mem::zeroed();
+        GetLocalTime(&mut l);
+        GetSystemTime(&mut u);
+        (l, u)
+    };
+    let minutes = |t: &windows_sys::Win32::Foundation::SYSTEMTIME| {
+        days_from_civil(i64::from(t.wYear), u32::from(t.wMonth), u32::from(t.wDay)) * 1440
+            + i64::from(t.wHour) * 60
+            + i64::from(t.wMinute)
+    };
+    let diff = minutes(&local) - minutes(&utc);
+    // Round to a quarter hour (the two clocks were read a moment apart).
+    (diff as f64 / 15.0).round() as i64 * 15
+}
+
+#[cfg(not(windows))]
+pub fn local_offset_minutes() -> i64 {
+    0
+}
+
 #[cfg(not(windows))]
 pub fn local_time_hm() -> String {
     let minutes = store::now_millis().div_euclid(60_000);
@@ -556,7 +583,7 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
+pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

@@ -1,0 +1,195 @@
+// Echo Find: what song is playing nearby (port of the Kotlin EchoFindModal).
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { PillButton, SongItem, SongRow, Artwork, Icon, IconButton } from "widgets.slint";
+
+export component EchoFindDialog inherits Rectangle {
+    // 0 ready, 1 listening, 2 identifying, 3 found, 4 not found, 5 failed.
+    in property <int> state;
+    in property <float> progress;
+    in property <string> message;
+    in property <string> found-title;
+    in property <string> found-artist;
+    in property <string> found-album;
+    in property <string> found-art;
+    in property <[SongRow]> history;
+    callback listen;
+    callback close;
+    callback play-found;
+    callback search-found;
+    callback play-history(int);
+    callback remove-history(int);
+
+    background: #000000a0;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    Rectangle {
+        width: min(520px, root.width - 40px);
+        height: min(root.height - 40px, 640px);
+        border-radius: 14px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        TouchArea { }
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 10px;
+                Icon {
+                    d: Icons.equalizer;
+                    tint: Theme.accent;
+                    size: 22px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: "ECHO FIND";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 700;
+                    letter-spacing: 1.5px;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    icon: Icons.close;
+                    clicked => { root.close(); }
+                }
+            }
+            // The big round button and what is happening.
+            if root.state != 3: VerticalLayout {
+                spacing: 14px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 120px;
+                        height: 120px;
+                        border-radius: 60px;
+                        background: root.state == 1 || root.state == 2 ? Theme.accent.with-alpha(0.25) : touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent;
+                        // Grows while listening.
+                        Rectangle {
+                            width: root.state == 1 ? 120px * (0.55 + 0.45 * root.progress) : 0px;
+                            height: self.width;
+                            border-radius: self.width / 2;
+                            background: Theme.accent;
+                        }
+                        Icon {
+                            d: Icons.equalizer;
+                            size: 52px;
+                            tint: #FFFFFF;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        touch := TouchArea {
+                            enabled: root.state != 1 && root.state != 2;
+                            mouse-cursor: pointer;
+                            clicked => { root.listen(); }
+                        }
+                    }
+                }
+                Text {
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    color: root.state >= 4 ? Theme.accent : Theme.text-secondary;
+                    text: root.state == 1 ? "Escuchando..."
+                        : root.state == 2 ? "Identificando la canción..."
+                        : root.state == 4 ? "No se encontró la canción. Acércala al micrófono y vuelve a intentarlo."
+                        : root.state == 5 ? root.message
+                        : "Pon la canción cerca del micrófono y pulsa el botón.";
+                }
+                if root.state >= 4: HorizontalLayout {
+                    alignment: center;
+                    PillButton {
+                        text: "Intentar de nuevo";
+                        icon: Icons.refresh;
+                        clicked => { root.listen(); }
+                    }
+                }
+            }
+            if root.state == 3: HorizontalLayout {
+                spacing: 16px;
+                Artwork {
+                    width: 120px;
+                    height: 120px;
+                    border-radius: 10px;
+                    url: root.found-art;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: root.found-title;
+                        color: Theme.text;
+                        font-size: 20px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.found-artist;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    if root.found-album != "": Text {
+                        text: root.found-album;
+                        color: Theme.text-muted;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                }
+            }
+            if root.state == 3: HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                PillButton {
+                    text: "Reproducir";
+                    icon: Icons.play;
+                    primary: true;
+                    clicked => { root.play-found(); }
+                }
+                PillButton {
+                    text: "Buscar";
+                    icon: Icons.search;
+                    clicked => { root.search-found(); }
+                }
+                PillButton {
+                    text: "Reconocer otra";
+                    icon: Icons.refresh;
+                    clicked => { root.listen(); }
+                }
+            }
+            if root.history.length > 0: Text {
+                text: "HISTORIAL (" + root.history.length + ")";
+                color: Theme.text-muted;
+                font-size: 11px;
+                font-weight: 700;
+                letter-spacing: 1.5px;
+            }
+            if root.history.length > 0: ListView {
+                vertical-stretch: 1;
+                for song[i] in root.history: HorizontalLayout {
+                    SongItem {
+                        song: song;
+                        show-number: false;
+                        has-menu: false;
+                        horizontal-stretch: 1;
+                        clicked => { root.play-history(i); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.close;
+                            icon-size: 18px;
+                            tint: Theme.text-muted;
+                            clicked => { root.remove-history(i); }
+                        }
+                    }
+                }
+            }
+            if root.history.length == 0: Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+    }
+}

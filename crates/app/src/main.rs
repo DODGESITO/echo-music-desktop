@@ -9,6 +9,7 @@ mod blocks;
 mod comments_view;
 mod connect;
 mod desktop;
+mod echofind_view;
 mod flow;
 mod login;
 mod lyrics_view;
@@ -138,6 +139,7 @@ struct App {
     comments: comments_view::CommentsState,
     flow: flow::Flow,
     spotify: spotify_view::State,
+    echofind: echofind_view::State,
 
     /// Song the open "⋯" menu is about.
     menu: Option<menu::MenuTarget>,
@@ -285,6 +287,7 @@ fn main() {
             comments: Default::default(),
             flow: Default::default(),
             spotify: Default::default(),
+            echofind: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
             desktop: Default::default(),
@@ -482,6 +485,27 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_flow_action(|action| {
         with_app(|app, ui| flow::action(app, ui, &action));
+    });
+    ui.on_ef_show(|| {
+        with_app(echofind_view::open);
+    });
+    ui.on_ef_start(|| {
+        with_app(echofind_view::start);
+    });
+    ui.on_ef_close(|| {
+        with_app(echofind_view::close);
+    });
+    ui.on_ef_play_found(|| {
+        with_app(echofind_view::play_found);
+    });
+    ui.on_ef_search_found(|| {
+        with_app(echofind_view::search_found);
+    });
+    ui.on_ef_play_history(|i| {
+        with_app(|app, ui| echofind_view::play_history(app, ui, i as usize));
+    });
+    ui.on_ef_remove_history(|i| {
+        with_app(|app, ui| echofind_view::remove_history(app, ui, i as usize));
     });
     ui.on_sp_sign_in(|| {
         with_app(spotify_view::sign_in);

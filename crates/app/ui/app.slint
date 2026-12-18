@@ -9,6 +9,7 @@ import { WrappedArtist, WrappedDialog } from "wrapped.slint";
 import { CommentItem, CommentsPanel } from "comments.slint";
 import { FlowPage } from "flow.slint";
 import { SpotifyPanel, SpotifyItem } from "spotify.slint";
+import { EchoFindDialog } from "echofind.slint";
 import { AiDialog } from "ai.slint";
 export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
@@ -21,6 +22,7 @@ export enum Page { home, explore, library, settings, search, detail, flow }
 
 component Sidebar inherits Rectangle {
     in-out property <Page> page;
+    callback echo-find;
     width: 232px;
     background: Theme.surface;
     Rectangle {
@@ -91,6 +93,11 @@ component Sidebar inherits Rectangle {
             label: "Music Flow";
             selected: root.page == Page.flow;
             clicked => { root.page = Page.flow; }
+        }
+        NavItem {
+            icon: Icons.equalizer;
+            label: "Echo Find";
+            clicked => { root.echo-find(); }
         }
         NavItem {
             icon: Icons.library;
@@ -684,6 +691,23 @@ export component AppWindow inherits Window {
     in-out property <string> ai-error;
     in property <bool> ai-running;
     callback ai-start(int, string, int);
+    // Echo Find window.
+    in-out property <bool> ef-open;
+    in property <int> ef-state;
+    in property <float> ef-progress;
+    in property <string> ef-message;
+    in property <string> ef-found-title;
+    in property <string> ef-found-artist;
+    in property <string> ef-found-album;
+    in property <string> ef-found-art;
+    in property <[SongRow]> ef-history;
+    callback ef-show;
+    callback ef-start;
+    callback ef-close;
+    callback ef-play-found;
+    callback ef-search-found;
+    callback ef-play-history(int);
+    callback ef-remove-history(int);
     // Library > Spotify (0 signed out, 1 signing in, 2 signed in).
     in property <int> sp-state;
     in property <string> sp-name;
@@ -907,6 +931,7 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 Sidebar {
                     page <=> root.page;
+                    echo-find => { root.ef-show(); }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -1623,6 +1648,22 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+    if root.ef-open: EchoFindDialog {
+        state: root.ef-state;
+        progress: root.ef-progress;
+        message: root.ef-message;
+        found-title: root.ef-found-title;
+        found-artist: root.ef-found-artist;
+        found-album: root.ef-found-album;
+        found-art: root.ef-found-art;
+        history: root.ef-history;
+        listen => { root.ef-start(); }
+        close => { root.ef-close(); }
+        play-found => { root.ef-play-found(); }
+        search-found => { root.ef-search-found(); }
+        play-history(i) => { root.ef-play-history(i); }
+        remove-history(i) => { root.ef-remove-history(i); }
     }
     if root.ai-mode >= 0: AiDialog {
         mode: root.ai-mode;
