@@ -1,0 +1,11 @@
+[package]
+name = "together"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+log.workspace = true
+tungstenite = { version = "0.28", default-features = false, features = ["handshake", "native-tls"] }
+flate2 = "1"
