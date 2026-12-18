@@ -1,0 +1,370 @@
+// "Escuchar juntos" (port of the Kotlin ListenTogetherModal).
+import { ScrollView, LineEdit, Switch, ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { PillButton, Chip, Icon, IconButton } from "widgets.slint";
+
+export struct TogetherPerson {
+    id: string,
+    name: string,
+    // "Anfitrión", "Oyente", "Desconectado"…
+    note: string,
+}
+
+export struct TogetherChat {
+    name: string,
+    text: string,
+    mine: bool,
+}
+
+component Heading inherits Text {
+    color: Theme.text-muted;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+}
+
+component Card inherits Rectangle {
+    border-radius: 12px;
+    background: Theme.surface;
+}
+
+export component TogetherDialog inherits Rectangle {
+    // 0 not in a room, 1 connecting, 2 in a room.
+    in property <int> state;
+    in property <bool> host;
+    in property <string> code;
+    in property <string> status;
+    in property <[string]> servers;
+    in-out property <int> server;
+    in-out property <string> username;
+    in-out property <bool> auto-approve;
+    in-out property <bool> guests-control;
+    in property <[TogetherPerson]> people;
+    in property <[TogetherPerson]> requests;
+    in property <[TogetherChat]> chat;
+    in property <bool> chat-enabled: true;
+    callback create;
+    callback join(string);
+    callback leave;
+    callback resync;
+    callback answer(string, bool);
+    callback send-chat(string);
+    callback settings-changed;
+    callback close;
+
+    background: #000000a0;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    Rectangle {
+        width: min(560px, root.width - 40px);
+        height: min(root.height - 40px, 700px);
+        border-radius: 14px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        TouchArea { }
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 10px;
+                Icon {
+                    d: Icons.person;
+                    tint: Theme.accent;
+                    size: 22px;
+                    y: (parent.height - self.height) / 2;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "ESCUCHAR JUNTOS";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                        letter-spacing: 1.5px;
+                    }
+                    Text {
+                        text: "Sincroniza en tiempo real con Celular, PC o Bot de Discord";
+                        color: Theme.text-secondary;
+                        font-size: 12px;
+                    }
+                }
+                IconButton {
+                    icon: Icons.close;
+                    clicked => { root.close(); }
+                }
+            }
+            if root.status != "": Text {
+                text: root.status;
+                color: Theme.accent;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            if root.state != 2: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 12px;
+                    Heading { text: "TU NOMBRE / APODO"; }
+                    LineEdit {
+                        text <=> root.username;
+                        enabled: root.state == 0;
+                    }
+                    Heading { text: "SERVIDOR WEBSOCKET"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for name[i] in root.servers: Chip {
+                            text: name;
+                            selected: root.server == i;
+                            clicked => {
+                                if root.state == 0 {
+                                    root.server = i;
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        height: create-box.preferred-height;
+                        create-box := VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Text {
+                                text: "Crear una Sala";
+                                color: Theme.text;
+                                font-size: 15px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "Inicia una sala y transmite lo que escuchas en tiempo real. Comparte el código con amigos en móvil, PC o bot de Discord.";
+                                color: Theme.text-secondary;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                PillButton {
+                                    text: root.state == 1 ? "Conectando…" : "Crear Sala Ahora";
+                                    icon: Icons.person;
+                                    primary: true;
+                                    clicked => {
+                                        if root.state == 0 {
+                                            root.create();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        height: join-box.preferred-height;
+                        join-box := VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Text {
+                                text: "Unirse a una Sala";
+                                color: Theme.text;
+                                font-size: 15px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "Introduce el código de 6-8 caracteres generado en el celular, Discord u otra PC para sincronizar tu reproducción.";
+                                color: Theme.text-secondary;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                code-input := LineEdit {
+                                    horizontal-stretch: 1;
+                                    placeholder-text: "Ej. X7K9M2";
+                                    enabled: root.state == 0;
+                                    accepted => { root.join(self.text); }
+                                }
+                                PillButton {
+                                    horizontal-stretch: 0;
+                                    text: "Unirse a la Sala";
+                                    clicked => {
+                                        if root.state == 0 {
+                                            root.join(code-input.text);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Compatible con la app Echo Music de celular y bots de Discord que usen el mismo servidor.";
+                        color: Theme.text-muted;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            if root.state == 2: HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Heading { text: "CÓDIGO DE SALA"; }
+                    Text {
+                        text: root.code;
+                        color: Theme.text;
+                        font-size: 28px;
+                        font-weight: 800;
+                        letter-spacing: 3px;
+                    }
+                    Text {
+                        text: root.host ? "Eres el anfitrión: lo que escuchas suena para todos." : "Eres oyente: escuchas lo que pone el anfitrión.";
+                        color: Theme.text-secondary;
+                        font-size: 12px;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    if !root.host: PillButton {
+                        text: "Resincronizar";
+                        icon: Icons.refresh;
+                        clicked => { root.resync(); }
+                    }
+                    PillButton {
+                        text: "Abandonar Sala";
+                        icon: Icons.close;
+                        clicked => { root.leave(); }
+                    }
+                }
+            }
+            if root.state == 2 && root.host: HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: "Aprobar solicitudes automáticamente";
+                    color: Theme.text;
+                    font-size: 13px;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Switch {
+                    checked <=> root.auto-approve;
+                    toggled => { root.settings-changed(); }
+                }
+            }
+            if root.state == 2 && root.host: HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: "Los oyentes también pueden controlar la música";
+                    color: Theme.text;
+                    font-size: 13px;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Switch {
+                    checked <=> root.guests-control;
+                    toggled => { root.settings-changed(); }
+                }
+            }
+            if root.state == 2 && root.requests.length > 0: Heading {
+                text: "SOLICITUDES DE UNIÓN PENDIENTES (" + root.requests.length + ")";
+            }
+            if root.state == 2: VerticalLayout {
+                spacing: 6px;
+                for r in root.requests: HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: r.name;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    PillButton {
+                        text: "Aceptar";
+                        primary: true;
+                        clicked => { root.answer(r.id, true); }
+                    }
+                    PillButton {
+                        text: "Rechazar";
+                        clicked => { root.answer(r.id, false); }
+                    }
+                }
+            }
+            if root.state == 2: Heading {
+                text: "PARTICIPANTES (" + root.people.length + ")";
+            }
+            if root.state == 2: VerticalLayout {
+                spacing: 4px;
+                for p in root.people: HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: p.name;
+                        color: Theme.text;
+                        font-size: 13px;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: p.note;
+                        color: Theme.text-secondary;
+                        font-size: 12px;
+                    }
+                }
+            }
+            if root.state == 2 && root.chat-enabled: Heading { text: "CHAT DE LA SALA"; }
+            if root.state == 2 && !root.chat-enabled: Text {
+                text: "Este servidor no tiene chat.";
+                color: Theme.text-muted;
+                font-size: 12px;
+            }
+            if root.state == 2 && !root.chat-enabled: Rectangle { vertical-stretch: 1; }
+            if root.state == 2 && root.chat-enabled: Card {
+                vertical-stretch: 1;
+                min-height: 120px;
+                if root.chat.length == 0: Text {
+                    text: "Aún no hay mensajes. ¡Saluda a los participantes!";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                ListView {
+                    for m in root.chat: VerticalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 6px;
+                        Text {
+                            text: m.name;
+                            color: m.mine ? Theme.accent : Theme.text-secondary;
+                            font-size: 11px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: m.text;
+                            color: Theme.text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+            if root.state == 2 && root.chat-enabled: HorizontalLayout {
+                spacing: 10px;
+                chat-input := LineEdit {
+                    horizontal-stretch: 1;
+                    placeholder-text: "Escribe un mensaje...";
+                    accepted => {
+                        root.send-chat(self.text);
+                        self.text = "";
+                    }
+                }
+                PillButton {
+                    horizontal-stretch: 0;
+                    text: "Enviar";
+                    clicked => {
+                        root.send-chat(chat-input.text);
+                        chat-input.text = "";
+                    }
+                }
+            }
+        }
+    }
+}

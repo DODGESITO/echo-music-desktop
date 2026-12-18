@@ -182,6 +182,17 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
   - Con la sesión iniciada se ven tus playlists (también las de carpetas) y "Tus me gusta". Al abrir una, sus canciones se buscan en YouTube Music y quedan como playlist de esta PC. Con el botón de actualizar se vuelven a traer.
   - Cada canción se elige por título, artistas y duración, como en Kotlin, y se buscan 6 a la vez.
   - Falta probar con una cuenta real. Los Canvas de Spotify quedan para el modo video con mpv.
+- Echo Find (en el menú):
+  - Escucha 10 segundos del micrófono predeterminado y reconoce la canción con Shazam, con la misma huella de audio que la app Kotlin.
+  - Si no se oye nada, lo dice. Si encuentra la canción, se puede reproducir o buscar.
+  - Guarda el historial en `recognition_history.json` (salvo con "Pausar historial"), y cada canción se puede reproducir o quitar.
+  - Probado con el audio de una canción bajada de YouTube: reconoció "Despacito". El botón del micrófono no se probó, para no grabarte.
+- Escuchar juntos (en el menú):
+  - Usa los mismos servidores y el mismo formato (protobuf) que la app Kotlin y la de celular, así que se puede compartir sala con ellas.
+  - Se puede crear una sala o unirse con un código. El anfitrión aprueba a quien entra, o lo hace solo con "Aprobar solicitudes automáticamente".
+  - La canción, la pausa, la reproducción y los saltos del anfitrión llegan a los oyentes. Ellos se corrigen solo si se desfasan más de 1,5 a 2,5 segundos, como en Kotlin.
+  - Tiene la lista de participantes, el chat, "Resincronizar" y reconexión si se corta (hasta 5 intentos).
+  - Probado contra el servidor real con dos clientes de prueba.
 
 ## Qué necesitaba aprobación (aprobado)
 

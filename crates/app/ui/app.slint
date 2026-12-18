@@ -10,6 +10,7 @@ import { CommentItem, CommentsPanel } from "comments.slint";
 import { FlowPage } from "flow.slint";
 import { SpotifyPanel, SpotifyItem } from "spotify.slint";
 import { EchoFindDialog } from "echofind.slint";
+import { TogetherDialog, TogetherPerson, TogetherChat } from "together.slint";
 import { AiDialog } from "ai.slint";
 export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
@@ -22,7 +23,9 @@ export enum Page { home, explore, library, settings, search, detail, flow }
 
 component Sidebar inherits Rectangle {
     in-out property <Page> page;
+    in property <string> together-label;
     callback echo-find;
+    callback together;
     width: 232px;
     background: Theme.surface;
     Rectangle {
@@ -98,6 +101,11 @@ component Sidebar inherits Rectangle {
             icon: Icons.equalizer;
             label: "Echo Find";
             clicked => { root.echo-find(); }
+        }
+        NavItem {
+            icon: Icons.person;
+            label: root.together-label;
+            clicked => { root.together(); }
         }
         NavItem {
             icon: Icons.library;
@@ -691,6 +699,31 @@ export component AppWindow inherits Window {
     in-out property <string> ai-error;
     in property <bool> ai-running;
     callback ai-start(int, string, int);
+    // "Escuchar juntos" window (state 0 out, 1 connecting, 2 in a room).
+    in-out property <bool> lt-open;
+    in property <string> lt-label: "Escuchar juntos";
+    in property <int> lt-state;
+    in property <bool> lt-host;
+    in property <string> lt-code;
+    in property <string> lt-status;
+    in property <[string]> lt-servers;
+    in-out property <int> lt-server;
+    in-out property <string> lt-username;
+    in-out property <bool> lt-auto-approve;
+    in-out property <bool> lt-guests-control;
+    in property <[TogetherPerson]> lt-people;
+    in property <[TogetherPerson]> lt-requests;
+    in property <[TogetherChat]> lt-chat;
+    in property <bool> lt-chat-enabled: true;
+    callback lt-show;
+    callback lt-close;
+    callback lt-create;
+    callback lt-join(string);
+    callback lt-leave;
+    callback lt-resync;
+    callback lt-answer(string, bool);
+    callback lt-send-chat(string);
+    callback lt-settings-changed;
     // Echo Find window.
     in-out property <bool> ef-open;
     in property <int> ef-state;
@@ -932,6 +965,8 @@ export component AppWindow inherits Window {
                 Sidebar {
                     page <=> root.page;
                     echo-find => { root.ef-show(); }
+                    together-label: root.lt-label;
+                    together => { root.lt-show(); }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -1648,6 +1683,29 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+    if root.lt-open: TogetherDialog {
+        state: root.lt-state;
+        host: root.lt-host;
+        code: root.lt-code;
+        status: root.lt-status;
+        servers: root.lt-servers;
+        server <=> root.lt-server;
+        username <=> root.lt-username;
+        auto-approve <=> root.lt-auto-approve;
+        guests-control <=> root.lt-guests-control;
+        people: root.lt-people;
+        requests: root.lt-requests;
+        chat: root.lt-chat;
+        chat-enabled: root.lt-chat-enabled;
+        create => { root.lt-create(); }
+        join(code) => { root.lt-join(code); }
+        leave => { root.lt-leave(); }
+        resync => { root.lt-resync(); }
+        answer(id, accept) => { root.lt-answer(id, accept); }
+        send-chat(text) => { root.lt-send-chat(text); }
+        settings-changed => { root.lt-settings-changed(); }
+        close => { root.lt-close(); }
     }
     if root.ef-open: EchoFindDialog {
         state: root.ef-state;

@@ -20,6 +20,7 @@ mod scrobble;
 mod sound;
 mod sponsor;
 mod spotify_view;
+mod together_view;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
 use queue::Queue;
@@ -140,6 +141,7 @@ struct App {
     flow: flow::Flow,
     spotify: spotify_view::State,
     echofind: echofind_view::State,
+    together: together_view::State,
 
     /// Song the open "⋯" menu is about.
     menu: Option<menu::MenuTarget>,
@@ -288,6 +290,7 @@ fn main() {
             flow: Default::default(),
             spotify: Default::default(),
             echofind: Default::default(),
+            together: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
             desktop: Default::default(),
@@ -302,6 +305,11 @@ fn main() {
         // Test hook: ECHO_MUSIC_SPOTIFY_LINK imports that public playlist on start.
         if let Ok(link) = std::env::var("ECHO_MUSIC_SPOTIFY_LINK") {
             spotify_view::import_link(app, ui, &link);
+        }
+        // Test hook: ECHO_MUSIC_TOGETHER_JOIN="CODE" joins that room on start.
+        if let Ok(code) = std::env::var("ECHO_MUSIC_TOGETHER_JOIN") {
+            together_view::open(app, ui);
+            together_view::join(app, ui, &code);
         }
         lyrics_view::init(app, ui);
         load_home(app, ui);
@@ -347,6 +355,7 @@ fn main() {
     slint::run_event_loop_until_quit().expect("run event loop");
 
     with_app(|app, _| {
+        together_view::shutdown(app);
         save_session(app);
         save_prefs(app);
         if let Some(login) = app.login.take() {
@@ -485,6 +494,33 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_flow_action(|action| {
         with_app(|app, ui| flow::action(app, ui, &action));
+    });
+    ui.on_lt_show(|| {
+        with_app(together_view::open);
+    });
+    ui.on_lt_close(|| {
+        with_app(|_, ui| ui.set_lt_open(false));
+    });
+    ui.on_lt_create(|| {
+        with_app(together_view::create);
+    });
+    ui.on_lt_join(|code| {
+        with_app(|app, ui| together_view::join(app, ui, &code));
+    });
+    ui.on_lt_leave(|| {
+        with_app(together_view::leave);
+    });
+    ui.on_lt_resync(|| {
+        with_app(together_view::resync);
+    });
+    ui.on_lt_answer(|id, accept| {
+        with_app(|app, ui| together_view::answer(app, ui, &id, accept));
+    });
+    ui.on_lt_send_chat(|text| {
+        with_app(|app, ui| together_view::send_chat(app, ui, &text));
+    });
+    ui.on_lt_settings_changed(|| {
+        with_app(together_view::settings_changed);
     });
     ui.on_ef_show(|| {
         with_app(echofind_view::open);
@@ -1485,6 +1521,7 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     ui.set_playing(playing);
     ui.global::<Player>().set_playing(playing);
     ui.set_loading(status.state == PlaybackState::Loading);
+    together_view::tick(app, &status);
     desktop::sync(app, ui);
     sound::tick(app, ui);
     // A restored song shows its saved spot until it is played.

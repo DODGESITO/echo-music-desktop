@@ -280,6 +280,26 @@ impl Preferences {
         self.bool_or("normalizeAudio", true)
     }
 
+    /// "Escuchar juntos": name shown to the room, server and whether joins are approved alone.
+    pub fn together(&self) -> (String, String, bool) {
+        (
+            self.str_or("listenTogetherUsername", ""),
+            self.str_or("listenTogetherServerUrl", ""),
+            self.bool_or("listenTogetherAutoApprove", false),
+        )
+    }
+
+    pub fn set_together(&mut self, username: &str, server: &str, auto_approve: bool) {
+        self.values
+            .insert("listenTogetherUsername".into(), Value::from(username));
+        self.values
+            .insert("listenTogetherServerUrl".into(), Value::from(server));
+        self.values.insert(
+            "listenTogetherAutoApprove".into(),
+            Value::from(auto_approve),
+        );
+    }
+
     pub fn set_normalize_audio(&mut self, on: bool) {
         self.values.insert("normalizeAudio".into(), Value::from(on));
     }
