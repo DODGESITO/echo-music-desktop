@@ -139,34 +139,73 @@ export component SeekBar inherits Rectangle {
     in property <float> value;
     in property <bool> enabled: true;
     in property <color> fill-color: Theme.accent;
+    // Kotlin's Material 3 slider (thick accent track, upright thumb and an end dot), used for
+    // the song position. Off: the thin white bar of the volume control.
+    in property <bool> m3;
     out property <bool> dragging: touch.pressed;
     out property <float> drag-value;
     callback moved(float);
     callback changed(float);
-    height: 16px;
+    height: root.m3 ? 20px : 16px;
     property <float> shown: root.dragging ? root.drag-value : max(0, min(1, root.value));
-    track := Rectangle {
+    property <length> thumb-x: (root.width - 4px) * root.shown;
+    if !root.m3: Rectangle {
         y: (parent.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: #2E2E2E;
+        background: Theme.surface-elevated;
+        border-width: 0.5px;
+        border-color: Theme.border;
     }
-    Rectangle {
+    if !root.m3: Rectangle {
         x: 0;
-        y: track.y;
+        y: (parent.height - self.height) / 2;
         width: parent.width * root.shown;
         height: 4px;
         border-radius: 2px;
-        background: root.enabled ? (touch.has-hover || root.dragging ? root.fill-color : Theme.text) : Theme.text-muted;
+        background: root.enabled ? Theme.text : Theme.text-muted;
     }
-    Rectangle {
-        visible: root.enabled && (touch.has-hover || root.dragging);
-        width: 12px;
-        height: 12px;
-        border-radius: 6px;
+    if !root.m3: Rectangle {
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
         background: Theme.text;
-        x: parent.width * root.shown - self.width / 2;
+        border-width: 1.5px;
+        border-color: Theme.background;
+        x: max(0, min(parent.width - self.width, parent.width * root.shown - self.width / 2));
         y: (parent.height - self.height) / 2;
+    }
+    // Material 3: active track, gap, thumb, gap, inactive track with a dot at the end.
+    if root.m3 && root.thumb-x > 6px: Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: root.thumb-x - 6px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.enabled ? root.fill-color : Theme.border;
+    }
+    if root.m3: Rectangle {
+        x: root.thumb-x + 10px;
+        y: (parent.height - self.height) / 2;
+        width: max(0, parent.width - self.x);
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.border;
+        Rectangle {
+            x: parent.width - 9px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.enabled ? root.fill-color : Theme.text-muted;
+        }
+    }
+    if root.m3: Rectangle {
+        x: root.thumb-x;
+        width: 4px;
+        height: root.dragging ? 22px : 20px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 2px;
+        background: root.enabled ? root.fill-color : Theme.text-muted;
     }
     touch := TouchArea {
         enabled: root.enabled;
@@ -239,10 +278,12 @@ export component NavItem inherits Rectangle {
     in property <string> icon;
     in property <string> label;
     in property <bool> selected;
+    // Icon only (narrow windows); the label shows as a tooltip.
+    in property <bool> compact;
     callback clicked;
     height: 40px;
     border-radius: 12px;
-    background: root.selected ? Theme.accent.with-alpha(0.12) : touch.has-hover ? Theme.surface-elevated : transparent;
+    background: root.selected ? Theme.surface-elevated : touch.has-hover ? Theme.surface-elevated.with-alpha(0.6) : transparent;
     border-width: 1px;
     border-color: root.selected ? Theme.accent.with-alpha(0.5) : transparent;
     animate background, border-color { duration: 160ms; easing: ease-out; }
@@ -250,7 +291,14 @@ export component NavItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
-    HorizontalLayout {
+    if root.compact: Icon {
+        d: root.icon;
+        size: 20px;
+        tint: root.selected ? Theme.accent : Theme.text-secondary;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    if !root.compact: HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
         spacing: 14px;
@@ -262,9 +310,27 @@ export component NavItem inherits Rectangle {
             text: root.label;
             color: root.selected ? Theme.text : Theme.text-secondary;
             font-size: 14px;
-            font-weight: root.selected ? 600 : 400;
+            font-weight: root.selected ? 700 : 500;
             vertical-alignment: center;
             horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    if root.compact && touch.has-hover: Rectangle {
+        x: parent.width + 8px;
+        y: (parent.height - self.height) / 2;
+        width: tip.preferred-width + 20px;
+        height: 28px;
+        border-radius: 8px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        tip := Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
         }
     }
 }

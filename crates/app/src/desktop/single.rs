@@ -7,9 +7,13 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
-/// Port of the installed app (shared with the Kotlin version). Copies built from source use
-/// another one, so they run next to the installed app.
+/// Port of the installed app (shared with the Kotlin version). Copies built from source and
+/// test profiles use others, so they run next to the installed app.
 fn port() -> u16 {
+    // A test profile (ECHO_MUSIC_HOME) runs next to the user's own copy.
+    if std::env::var_os("ECHO_MUSIC_HOME").is_some() {
+        return 47_394;
+    }
     if super::is_installed() {
         47_391
     } else {

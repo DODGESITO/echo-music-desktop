@@ -115,6 +115,19 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
         crate::sound::sleep_action(app, ui, sleep);
         return;
     }
+    match action {
+        "eq" => {
+            app.menu = None;
+            crate::sound::show_equalizer(app, ui);
+            return;
+        }
+        "sleep-menu" => {
+            let (x, y) = (ui.get_menu_x(), ui.get_menu_y());
+            crate::sound::open_sleep_menu(app, ui, x, y);
+            return;
+        }
+        _ => {}
+    }
     let Some(target) = app.menu.take() else {
         return;
     };
@@ -362,4 +375,58 @@ pub fn create(app: &mut App, ui: &AppWindow, title: &str) {
             show_toast(ui, "No se pudo crear la playlist.".into());
         }
     }
+}
+
+/// Actions of the expanded player and the player bar on the song playing ("playlist",
+/// "download", "radio", "more", "sleep", "clear-queue", "remove-queue:N").
+pub fn now_action(app: &mut App, ui: &AppWindow, action: &str, x: f32, y: f32) {
+    if let Some(index) = action.strip_prefix("remove-queue:") {
+        if let Ok(index) = index.parse::<usize>()
+            && app.queue.remove(index)
+        {
+            show_queue(app, ui);
+        }
+        return;
+    }
+    match action {
+        "sleep" => return crate::sound::open_sleep_menu(app, ui, x, y),
+        "clear-queue" => {
+            // Like the Kotlin queue's trash button: only the song playing stays.
+            if let Some(song) = app.queue.current().cloned() {
+                app.queue.restore(vec![song], 0);
+                show_queue(app, ui);
+                show_toast(ui, "Cola vaciada.".into());
+            }
+            return;
+        }
+        _ => {}
+    }
+    let (Some(index), Some(song)) = (app.queue.index(), app.queue.current().cloned()) else {
+        return;
+    };
+    app.menu = Some(MenuTarget { index, song });
+    if action == "more" {
+        let icons = ui.global::<Icons>();
+        let entry = |label: &str, icon: SharedString, action: &str| MenuEntry {
+            label: label.into(),
+            icon,
+            action: action.into(),
+        };
+        let items = vec![
+            entry("Ecualizador", icons.get_equalizer(), "eq"),
+            entry("Temporizador de apagado", icons.get_timer(), "sleep-menu"),
+            entry(
+                "No me gusta (no recomendar)",
+                icons.get_thumb_down(),
+                "dislike",
+            ),
+        ];
+        ui.set_menu_title("Más".into());
+        ui.set_menu_items(ModelRc::new(VecModel::from(items)));
+        ui.set_menu_x(x);
+        ui.set_menu_y(y);
+        ui.set_menu_open(true);
+        return;
+    }
+    self::action(app, ui, action);
 }

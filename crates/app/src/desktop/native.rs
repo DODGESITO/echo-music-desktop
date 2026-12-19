@@ -44,6 +44,16 @@ pub fn adjust_attributes(
     attributes: slint::winit_030::winit::window::WindowAttributes,
 ) -> slint::winit_030::winit::window::WindowAttributes {
     use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+    // Test hook: ECHO_MUSIC_OFFSCREEN=1 opens every window off screen, without taking the focus
+    // or a taskbar button, so screenshots (PrintWindow) can be taken while the user works.
+    if std::env::var_os("ECHO_MUSIC_OFFSCREEN").is_some() {
+        return attributes
+            .with_active(false)
+            .with_skip_taskbar(true)
+            .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(
+                -6000, 0,
+            ));
+    }
     if !CREATING_POPUP.get() {
         return attributes;
     }

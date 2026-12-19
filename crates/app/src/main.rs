@@ -330,15 +330,16 @@ fn main() {
     if let Ok(query) = std::env::var("ECHO_MUSIC_DEMO") {
         run_demo(&ui, query);
     }
-    // Test hook: ECHO_MUSIC_LYRICS=1 opens the lyrics drawer on start.
-    if std::env::var_os("ECHO_MUSIC_LYRICS").is_some() {
-        ui.set_lyrics_open(true);
-        with_app(|app, ui| lyrics_view::shown(app, ui, true));
-    }
-    // Test hook: ECHO_MUSIC_COMMENTS=1 opens the comments on start.
-    if std::env::var_os("ECHO_MUSIC_COMMENTS").is_some() {
-        ui.set_comments_open(true);
-        with_app(|app, ui| comments_view::shown(app, ui, true));
+    // Test hooks: ECHO_MUSIC_LYRICS=1 / ECHO_MUSIC_COMMENTS=1 / ECHO_MUSIC_QUEUE=1 open the
+    // expanded player on that tab.
+    for (var, tab) in [
+        ("ECHO_MUSIC_QUEUE", 0),
+        ("ECHO_MUSIC_LYRICS", 1),
+        ("ECHO_MUSIC_COMMENTS", 2),
+    ] {
+        if std::env::var_os(var).is_some() {
+            ui.invoke_open_np_tab(tab);
+        }
     }
     // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
     // page:settings, page:library/N) opens that page on start.
@@ -394,6 +395,9 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_shortcut(|name| {
         with_app(|app, ui| desktop::shortcut(app, ui, &name));
+    });
+    ui.on_now_action(|action, x, y| {
+        with_app(|app, ui| menu::now_action(app, ui, &action, x, y));
     });
     ui.on_song_menu(|key, index, x, y| {
         with_app(|app, ui| menu::open(app, ui, &key, index.max(0) as usize, x, y));

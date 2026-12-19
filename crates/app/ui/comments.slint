@@ -82,32 +82,11 @@ export component CommentsPanel inherits Rectangle {
     callback load-more;
     callback close;
 
-    background: Theme.surface;
-    Rectangle {
-        x: 0;
-        width: 1px;
-        background: Theme.border;
-    }
+    // Lives in a tab of the expanded player, which draws the panel around it.
     TouchArea { }
     VerticalLayout {
-        padding: 16px;
-        padding-right: 8px;
+        padding: 0px;
         spacing: 8px;
-        HorizontalLayout {
-            padding-right: 8px;
-            Text {
-                text: "Comentarios";
-                color: Theme.text;
-                font-size: 18px;
-                font-weight: 700;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            IconButton {
-                icon: Icons.close;
-                clicked => { root.close(); }
-            }
-        }
         if root.status != "": VerticalLayout {
             vertical-stretch: 1;
             alignment: center;

@@ -106,16 +106,10 @@ export component LyricsPanel inherits Rectangle {
 
     property <bool> picking;
 
-    background: Theme.surface;
-    Rectangle {
-        x: 0;
-        width: 1px;
-        background: Theme.border;
-    }
+    // Lives in a tab of the expanded player, which draws the panel around it.
     TouchArea { }
     VerticalLayout {
-        padding: 16px;
-        padding-right: 8px;
+        padding: 0px;
         spacing: 8px;
         HorizontalLayout {
             spacing: 4px;
@@ -123,12 +117,6 @@ export component LyricsPanel inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
-                Text {
-                    text: "Letra";
-                    color: Theme.text;
-                    font-size: 18px;
-                    font-weight: 700;
-                }
                 if root.provider != "": Text {
                     text: "Fuente: " + root.provider;
                     color: Theme.text-muted;
@@ -149,10 +137,6 @@ export component LyricsPanel inherits Rectangle {
                 icon: Icons.more;
                 active: root.picking;
                 clicked => { root.picking = !root.picking; }
-            }
-            IconButton {
-                icon: Icons.close;
-                clicked => { root.close(); }
             }
         }
         if root.picking: VerticalLayout {

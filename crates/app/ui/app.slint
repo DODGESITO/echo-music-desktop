@@ -22,12 +22,28 @@ export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData, Tr
 // Pages in the sidebar, in order. SEARCH has no sidebar entry.
 export enum Page { home, explore, library, settings, search, detail, flow }
 
+// Left navigation (port of the Kotlin Sidebar): the four sections, the "Descubre" tools and the
+// account card. Narrow windows (under 1100 px) show icons only.
+component SideSection inherits Text {
+    in property <bool> compact;
+    color: Theme.text-muted;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+}
+
 component Sidebar inherits Rectangle {
     in-out property <Page> page;
     in property <string> together-label;
+    in property <bool> compact;
+    in property <string> account-name;
+    in property <string> account-avatar;
+    in property <string> account-detail;
     callback echo-find;
     callback together;
-    width: 232px;
+    callback wrapped;
+    callback account;
+    width: root.compact ? 76px : 232px;
     background: Theme.surface;
     Rectangle {
         x: parent.width - 1px;
@@ -35,13 +51,17 @@ component Sidebar inherits Rectangle {
         background: Theme.border;
     }
     VerticalLayout {
-        padding: 16px;
-        spacing: 4px;
-        alignment: start;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        padding-left: root.compact ? 10px : 16px;
+        padding-right: root.compact ? 10px : 16px;
+        spacing: 0px;
+        // Logo
         HorizontalLayout {
-            padding-left: 6px;
-            padding-bottom: 22px;
+            padding-left: root.compact ? 11px : 6px;
+            padding-top: 2px;
             spacing: 12px;
+            alignment: start;
             Rectangle {
                 width: 34px;
                 height: 34px;
@@ -55,14 +75,15 @@ component Sidebar inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                 }
             }
-            Text {
-                text: "Echo Music";
+            if !root.compact: Text {
+                text: "ECHO";
                 color: Theme.text;
-                font-size: 17px;
-                font-weight: 700;
+                font-size: 16px;
+                font-weight: 900;
+                letter-spacing: 2px;
                 vertical-alignment: center;
             }
-            VerticalLayout {
+            if !root.compact: VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: 6px;
@@ -72,57 +93,146 @@ component Sidebar inherits Rectangle {
                 }
             }
         }
-        Text {
-            text: "MENÚ";
-            color: Theme.text-muted;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 1.5px;
+        Rectangle { height: 22px; }
+        Flickable {
+            vertical-stretch: 1;
+            viewport-height: nav.preferred-height;
+            nav := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                spacing: 4px;
+                if !root.compact: SideSection { text: "MENÚ"; x: 10px; }
+                if root.compact: Rectangle {
+                    height: 13px;
+                    Rectangle { width: 24px; height: 1px; background: Theme.border; }
+                }
+                Rectangle { height: 2px; }
+                NavItem {
+                    icon: Icons.home;
+                    label: "Inicio";
+                    compact: root.compact;
+                    selected: root.page == Page.home;
+                    clicked => { root.page = Page.home; }
+                }
+                NavItem {
+                    icon: Icons.explore;
+                    label: "Explorar";
+                    compact: root.compact;
+                    selected: root.page == Page.explore || root.page == Page.search;
+                    clicked => { root.page = Page.explore; }
+                }
+                NavItem {
+                    icon: Icons.library;
+                    label: "Biblioteca";
+                    compact: root.compact;
+                    selected: root.page == Page.library;
+                    clicked => { root.page = Page.library; }
+                }
+                NavItem {
+                    icon: Icons.settings;
+                    label: "Ajustes";
+                    compact: root.compact;
+                    selected: root.page == Page.settings;
+                    clicked => { root.page = Page.settings; }
+                }
+                Rectangle { height: 18px; }
+                if !root.compact: SideSection { text: "DESCUBRE"; x: 10px; }
+                if root.compact: Rectangle {
+                    height: 13px;
+                    Rectangle { width: 24px; height: 1px; background: Theme.border; }
+                }
+                Rectangle { height: 2px; }
+                NavItem {
+                    icon: Icons.waves;
+                    label: "Music Flow";
+                    compact: root.compact;
+                    selected: root.page == Page.flow;
+                    clicked => { root.page = Page.flow; }
+                }
+                NavItem {
+                    icon: Icons.equalizer;
+                    label: "Echo Find";
+                    compact: root.compact;
+                    clicked => { root.echo-find(); }
+                }
+                NavItem {
+                    icon: Icons.headphones;
+                    label: root.together-label;
+                    compact: root.compact;
+                    clicked => { root.together(); }
+                }
+                NavItem {
+                    icon: Icons.trending-up;
+                    label: "Echo Wrapped";
+                    compact: root.compact;
+                    clicked => { root.wrapped(); }
+                }
+            }
         }
-        Rectangle { height: 6px; }
-        NavItem {
-            icon: Icons.home;
-            label: "Inicio";
-            selected: root.page == Page.home;
-            clicked => { root.page = Page.home; }
-        }
-        NavItem {
-            icon: Icons.explore;
-            label: "Explorar";
-            selected: root.page == Page.explore;
-            clicked => { root.page = Page.explore; }
-        }
-        NavItem {
-            icon: Icons.waves;
-            label: "Music Flow";
-            selected: root.page == Page.flow;
-            clicked => { root.page = Page.flow; }
-        }
-        NavItem {
-            icon: Icons.equalizer;
-            label: "Echo Find";
-            clicked => { root.echo-find(); }
-        }
-        NavItem {
-            icon: Icons.person;
-            label: root.together-label;
-            clicked => { root.together(); }
-        }
-        NavItem {
-            icon: Icons.library;
-            label: "Biblioteca";
-            selected: root.page == Page.library;
-            clicked => { root.page = Page.library; }
-        }
-        NavItem {
-            icon: Icons.settings;
-            label: "Ajustes";
-            selected: root.page == Page.settings;
-            clicked => { root.page = Page.settings; }
+        Rectangle { height: 12px; }
+        // Account card
+        account-card := Rectangle {
+            height: root.compact ? 48px : 56px;
+            border-radius: 14px;
+            background: card-touch.has-hover ? Theme.border : Theme.surface-elevated;
+            animate background { duration: 140ms; }
+            card-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.account(); }
+            }
+            HorizontalLayout {
+                padding: root.compact ? 6px : 10px;
+                spacing: 10px;
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 18px;
+                    clip: true;
+                    background: Theme.surface;
+                    border-width: root.account-name != "" ? 1.5px : 0px;
+                    border-color: Theme.accent.with-alpha(0.7);
+                    if root.account-name == "": Icon {
+                        d: Icons.person;
+                        size: 20px;
+                        tint: Theme.text-muted;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    if root.account-name != "" && root.account-avatar == "": Icon {
+                        d: Icons.person;
+                        size: 20px;
+                        tint: Theme.accent;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    if root.account-avatar != "": Artwork {
+                        width: 100%;
+                        height: 100%;
+                        border-radius: 18px;
+                        url: root.account-avatar;
+                    }
+                }
+                if !root.compact: VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.account-name != "" ? root.account-name : "Iniciar sesión";
+                        color: Theme.text;
+                        font-size: 13px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.account-name != "" ? root.account-detail : "Conectar YouTube Music";
+                        color: Theme.text-muted;
+                        font-size: 10px;
+                        overflow: elide;
+                    }
+                }
+            }
         }
     }
 }
-
 
 // Header of an album, artist or playlist page.
 export struct DetailData {
@@ -134,6 +244,14 @@ export struct DetailData {
     second: string,
     description: string,
     art-url: string,
+}
+
+// Bottom player bar (port of the Kotlin BottomPlayerBar): the song on the left, the controls and
+// position in the middle, and the song actions and volume on the right.
+component BarButton inherits IconButton {
+    width: 34px;
+    height: 34px;
+    icon-size: 18px;
 }
 
 component PlayerBar inherits Rectangle {
@@ -150,15 +268,9 @@ component PlayerBar inherits Rectangle {
     in property <bool> shuffle;
     // 0 off, 1 all, 2 one
     in property <int> repeat;
-    in property <bool> queue-open;
-    in property <bool> lyrics-open;
-    in property <bool> comments-open;
     in-out property <float> volume;
     in property <bool> eq-on;
-    // Time left on the sleep timer ("" = off).
-    in property <string> sleep-text;
     callback show-equalizer;
-    callback sleep-menu(length, length);
     callback toggle-play;
     callback previous;
     callback next;
@@ -167,11 +279,11 @@ component PlayerBar inherits Rectangle {
     callback toggle-like;
     callback toggle-shuffle;
     callback cycle-repeat;
-    callback toggle-queue;
-    callback toggle-lyrics;
-    callback toggle-comments;
+    callback show-queue;
+    callback now-action(string);
+    callback mini-player;
     callback expand;
-    height: 88px;
+    height: 90px;
     background: Theme.surface;
     Rectangle {
         y: 0;
@@ -179,91 +291,121 @@ component PlayerBar inherits Rectangle {
         background: Theme.border;
     }
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 20px;
-        spacing: 16px;
-        // Now playing
-        HorizontalLayout {
-            width: 30%;
-            spacing: 12px;
-            padding-top: 16px;
-            padding-bottom: 16px;
-            Artwork {
-                width: 56px;
-                height: 56px;
-                url: root.song.art-url;
-                border-radius: 8px;
-                TouchArea {
-                    mouse-cursor: root.has-song ? pointer : default;
-                    clicked => {
-                        if root.has-song {
-                            root.expand();
-                        }
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 20px;
+        // Song
+        Rectangle {
+            width: min(280px, root.width * 0.24);
+            song-touch := TouchArea {
+                mouse-cursor: root.has-song ? pointer : default;
+                clicked => {
+                    if root.has-song {
+                        root.expand();
                     }
                 }
             }
-            VerticalLayout {
-                alignment: center;
-                spacing: 3px;
-                horizontal-stretch: 1;
-                Text {
-                    text: root.has-song ? root.song.title : "Nada sonando";
-                    color: root.has-song ? Theme.text : Theme.text-muted;
-                    font-size: 14px;
-                    font-weight: 600;
-                    overflow: elide;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 54px;
+                        height: 54px;
+                        border-radius: 10px;
+                        background: Theme.surface-elevated;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        clip: true;
+                        if root.has-song: Artwork {
+                            width: 100%;
+                            height: 100%;
+                            url: root.song.art-url;
+                            border-radius: 10px;
+                        }
+                        if !root.has-song: Icon {
+                            d: Icons.note;
+                            size: 24px;
+                            tint: Theme.text-muted;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
                 }
-                Text {
-                    text: root.song.subtitle;
-                    color: Theme.text-secondary;
-                    font-size: 12px;
-                    overflow: elide;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.has-song ? root.song.title : "Selecciona una canción";
+                        color: root.has-song ? Theme.text : Theme.text-muted;
+                        font-size: root.has-song ? 14px : 13px;
+                        font-weight: root.has-song ? 700 : 400;
+                        overflow: elide;
+                    }
+                    if root.has-song: Text {
+                        text: root.song.subtitle != "" ? root.song.subtitle : "Artista desconocido";
+                        color: Theme.accent.with-alpha(0.85);
+                        font-size: 12px;
+                        overflow: elide;
+                    }
                 }
-            }
-            if root.has-song: VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: root.liked ? Icons.favorite : Icons.favorite-border;
-                    icon-size: 20px;
-                    active: root.liked;
-                    clicked => { root.toggle-like(); }
+                if root.has-song: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 36px;
+                        height: 36px;
+                        icon: root.liked ? Icons.favorite : Icons.favorite-border;
+                        icon-size: 18px;
+                        tint: Theme.text-muted;
+                        active: root.liked;
+                        clicked => { root.toggle-like(); }
+                    }
                 }
             }
         }
-        // Controls and progress
+        // Controls and position
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            spacing: 4px;
+            spacing: 2px;
             HorizontalLayout {
                 alignment: center;
-                spacing: 14px;
+                spacing: 0px;
                 VerticalLayout {
                     alignment: center;
-                    IconButton {
+                    BarButton {
                         icon: Icons.shuffle;
-                        icon-size: 20px;
+                        tint: Theme.text-muted;
                         active: root.shuffle;
                         clicked => { root.toggle-shuffle(); }
                     }
                 }
+                Rectangle { width: 10px; }
                 VerticalLayout {
                     alignment: center;
                     IconButton {
+                        width: 36px;
+                        height: 36px;
                         icon: Icons.previous;
-                        enabled: root.can-previous;
+                        icon-size: 22px;
+                        enabled: root.has-song;
                         clicked => { root.previous(); }
                     }
                 }
+                Rectangle { width: 14px; }
                 Rectangle {
-                    width: 40px;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: !root.has-song ? Theme.text-muted : play-touch.has-hover ? #E8E8E8 : #FFFFFF;
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 21px;
+                    background: !root.has-song ? Theme.surface-elevated : play-touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent;
+                    animate background { duration: 140ms; }
                     Icon {
                         d: root.loading ? Icons.more : root.playing ? Icons.pause : Icons.play;
                         size: 24px;
-                        tint: #000000;
+                        tint: #FFFFFF;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                     }
@@ -273,124 +415,111 @@ component PlayerBar inherits Rectangle {
                         clicked => { root.toggle-play(); }
                     }
                 }
+                Rectangle { width: 14px; }
                 VerticalLayout {
                     alignment: center;
                     IconButton {
+                        width: 36px;
+                        height: 36px;
                         icon: Icons.next;
-                        enabled: root.can-next;
+                        icon-size: 22px;
+                        enabled: root.has-song;
                         clicked => { root.next(); }
                     }
                 }
+                Rectangle { width: 10px; }
                 VerticalLayout {
                     alignment: center;
-                    IconButton {
+                    BarButton {
                         icon: root.repeat == 2 ? Icons.repeat-one : Icons.repeat;
-                        icon-size: 20px;
+                        tint: Theme.text-muted;
                         active: root.repeat != 0;
                         clicked => { root.cycle-repeat(); }
                     }
                 }
             }
             HorizontalLayout {
-                spacing: 10px;
                 Text {
-                    width: 44px;
+                    width: 42px;
                     text: seekbar.dragging ? root.format-time(seekbar.drag-value) : root.position-text;
                     color: Theme.text-muted;
                     font-size: 11px;
-                    horizontal-alignment: right;
+                    font-family: "Consolas";
                     vertical-alignment: center;
                 }
                 seekbar := SeekBar {
                     horizontal-stretch: 1;
+                    m3: true;
                     value: root.progress;
                     enabled: root.has-song && !root.loading;
                     changed(v) => { root.seek(v); }
                 }
                 Text {
-                    width: 44px;
+                    width: 42px;
                     text: root.duration-text;
                     color: Theme.text-muted;
                     font-size: 11px;
+                    font-family: "Consolas";
+                    horizontal-alignment: right;
                     vertical-alignment: center;
                 }
             }
         }
-        // Queue and volume
+        // Actions and volume
         HorizontalLayout {
-            width: 30%;
+            width: min(320px, root.width * 0.3);
             alignment: end;
-            spacing: 8px;
+            spacing: 4px;
+            if root.has-song: VerticalLayout {
+                alignment: center;
+                BarButton {
+                    icon: Icons.playlist-add;
+                    icon-size: 19px;
+                    clicked => { root.now-action("playlist"); }
+                }
+            }
+            if root.has-song: VerticalLayout {
+                alignment: center;
+                BarButton {
+                    icon: Icons.radio;
+                    clicked => { root.now-action("radio"); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
-                IconButton {
+                BarButton {
                     icon: Icons.equalizer;
-                    icon-size: 20px;
                     active: root.eq-on;
                     clicked => { root.show-equalizer(); }
                 }
             }
-            HorizontalLayout {
-                spacing: 2px;
-                VerticalLayout {
-                    alignment: center;
-                    timer-button := IconButton {
-                        icon: Icons.timer;
-                        icon-size: 20px;
-                        active: root.sleep-text != "";
-                        clicked => {
-                            root.sleep-menu(self.absolute-position.x, self.absolute-position.y);
-                        }
-                    }
-                }
-                if root.sleep-text != "": Text {
-                    text: root.sleep-text;
-                    color: Theme.accent;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-            }
             VerticalLayout {
                 alignment: center;
-                IconButton {
-                    icon: Icons.lyrics;
-                    icon-size: 20px;
-                    enabled: root.has-song;
-                    active: root.lyrics-open;
-                    clicked => { root.toggle-lyrics(); }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: Icons.comment;
-                    icon-size: 19px;
-                    enabled: root.has-song;
-                    active: root.comments-open;
-                    clicked => { root.toggle-comments(); }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                IconButton {
+                BarButton {
                     icon: Icons.queue;
                     icon-size: 20px;
-                    active: root.queue-open;
-                    clicked => { root.toggle-queue(); }
+                    clicked => { root.show-queue(); }
                 }
             }
+            Rectangle { width: 2px; }
             VerticalLayout {
                 alignment: center;
-                Icon {
-                    d: root.volume > 0 ? Icons.volume : Icons.volume-off;
-                    size: 20px;
-                    tint: Theme.text-secondary;
+                IconButton {
+                    width: 32px;
+                    height: 32px;
+                    icon: root.volume <= 0.01 ? Icons.volume-off : root.volume < 0.5 ? Icons.volume-down : Icons.volume;
+                    icon-size: 18px;
+                    tint: Theme.text-muted;
+                    clicked => {
+                        root.volume = root.volume > 0.01 ? 0 : 0.8;
+                        root.volume-changed(root.volume);
+                    }
                 }
             }
             VerticalLayout {
                 alignment: center;
                 SeekBar {
-                    width: 120px;
+                    width: 96px;
                     value: root.volume;
                     moved(v) => {
                         root.volume = v;
@@ -400,6 +529,25 @@ component PlayerBar inherits Rectangle {
                         root.volume = v;
                         root.volume-changed(v);
                     }
+                }
+            }
+            Rectangle { width: 4px; }
+            VerticalLayout {
+                alignment: center;
+                BarButton {
+                    icon: Icons.mini-player;
+                    clicked => { root.mini-player(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    width: 36px;
+                    height: 36px;
+                    icon: Icons.open-full;
+                    icon-size: 18px;
+                    enabled: root.has-song;
+                    clicked => { root.expand(); }
                 }
             }
         }
@@ -558,18 +706,42 @@ export component AppWindow inherits Window {
     animate page-anim { duration: 280ms; easing: ease-out; }
     property <float> page-in: clamp(self.page-ticks - self.page-anim, 0, 1);
     changed detail => { self.page-ticks += 1; }
-    property <int> drawer-ticks;
-    property <float> drawer-anim: self.drawer-ticks;
-    animate drawer-anim { duration: 300ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
-    property <float> drawer-in: clamp(self.drawer-ticks - self.drawer-anim, 0, 1);
-    changed lyrics-open => { if (self.lyrics-open) { self.drawer-ticks += 1; } }
-    changed queue-open => { if (self.queue-open) { self.drawer-ticks += 1; } }
-    changed comments-open => { if (self.comments-open) { self.drawer-ticks += 1; } }
     property <int> np-ticks;
     property <float> np-anim: self.np-ticks;
     animate np-anim { duration: 320ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
     property <float> np-in: clamp(self.np-ticks - self.np-anim, 0, 1);
-    changed np-open => { if (self.np-open) { self.np-ticks += 1; } }
+    changed np-open => {
+        if (self.np-open) {
+            self.np-ticks += 1;
+        }
+        // The lyrics and comments only load while their tab is on screen.
+        self.lyrics-shown(self.np-open && self.lyrics-open);
+        self.comments-shown(self.np-open && self.comments-open);
+    }
+    // The expanded player's right panel: 0 queue, 1 lyrics, 2 comments (Kotlin's ExpandedRightTab).
+    public function set-np-tab(tab: int) {
+        self.queue-open = tab == 0;
+        self.lyrics-open = tab == 1;
+        self.comments-open = tab == 2;
+        if (self.np-open) {
+            self.lyrics-shown(self.lyrics-open);
+            self.comments-shown(self.comments-open);
+        }
+    }
+    // Opens the expanded player (on `tab` when it is 0 or more), or closes it when it is
+    // already open on that tab, like the Kotlin bar's buttons.
+    public function open-np-tab(tab: int) {
+        if (self.np-open && (tab < 0 || (tab == 0 && self.queue-open))) {
+            self.np-close();
+            return;
+        }
+        if (tab >= 0) {
+            self.set-np-tab(tab);
+        }
+        if (!self.np-open) {
+            self.np-show();
+        }
+    }
     property <int> toast-ticks;
     property <float> toast-anim: self.toast-ticks;
     animate toast-anim { duration: 240ms; easing: ease-out; }
@@ -627,7 +799,7 @@ export component AppWindow inherits Window {
     in property <bool> liked;
     in property <bool> shuffle;
     in property <int> repeat: 1;
-    in-out property <bool> queue-open;
+    in-out property <bool> queue-open: true;
 
     // Song menu ("⋯") and the "add to playlist" window
     in-out property <bool> menu-open;
@@ -744,6 +916,8 @@ export component AppWindow inherits Window {
     in property <bool> np-has-canvas;
     in property <string> np-video-status;
     in property <bool> np-video-loading;
+    // Expanded player and bar actions on the song playing (see `NowPlayingView.action`).
+    callback now-action(string, length, length);
     callback np-show;
     callback np-close;
     callback np-toggle-video;
@@ -957,14 +1131,8 @@ export component AppWindow inherits Window {
                     root.picker-open = false;
                 } else if (root.menu-open) {
                     root.menu-open = false;
-                } else if (root.lyrics-open) {
-                    root.lyrics-open = false;
-                    root.lyrics-shown(false);
-                } else if (root.comments-open) {
-                    root.comments-open = false;
-                    root.comments-shown(false);
-                } else if (root.queue-open) {
-                    root.queue-open = false;
+                } else if (root.np-open) {
+                    root.np-close();
                 }
                 self.focus();
                 return accept;
@@ -1027,9 +1195,15 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 Sidebar {
                     page <=> root.page;
+                    compact: root.width < 1100px;
                     echo-find => { root.ef-show(); }
                     together-label: root.lt-label;
                     together => { root.lt-show(); }
+                    wrapped => { root.show-wrapped(); }
+                    account => { root.page = Page.settings; }
+                    account-name: root.account-name;
+                    account-avatar: root.account-avatar;
+                    account-detail: root.account-email != "" ? root.account-email : "YouTube Music";
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -1440,103 +1614,6 @@ export component AppWindow inherits Window {
                             clear-translation-key => { root.clear-translation-key(); }
                         }
                         }
-                        if root.np-open: NowPlayingView {
-                            y: root.np-in * 48px;
-                            opacity: 1 - root.np-in;
-                            art-url: root.np-art;
-                            title: root.now.title;
-                            subtitle: root.now.subtitle;
-                            liked: root.liked;
-                            video-mode: root.np-video-mode;
-                            frame: root.np-frame;
-                            has-frame: root.np-has-frame;
-                            canvas: root.np-canvas;
-                            has-canvas: root.np-has-canvas;
-                            video-status: root.np-video-status;
-                            video-loading: root.np-video-loading;
-                            close => { root.np-close(); }
-                            toggle-video => { root.np-toggle-video(); }
-                            toggle-like => { root.toggle-like(); }
-                        }
-                        // Queue drawer
-                        if root.queue-open: Rectangle {
-                            x: parent.width - self.width * (1 - root.drawer-in);
-                            width: 360px;
-                            background: Theme.surface;
-                            Rectangle {
-                                x: 0;
-                                width: 1px;
-                                background: Theme.border;
-                            }
-                            TouchArea { }
-                            VerticalLayout {
-                                padding: 16px;
-                                spacing: 8px;
-                                HorizontalLayout {
-                                    Text {
-                                        text: "Cola";
-                                        color: Theme.text;
-                                        font-size: 18px;
-                                        font-weight: 700;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: center;
-                                    }
-                                    IconButton {
-                                        icon: Icons.close;
-                                        clicked => { root.queue-open = false; }
-                                    }
-                                }
-                                if root.queue.length == 0: Text {
-                                    text: "La cola está vacía.";
-                                    color: Theme.text-secondary;
-                                }
-                                ListView {
-                                    vertical-stretch: 1;
-                                    for song[i] in root.queue: SongItem {
-                                        song: song;
-                                        number: i + 1;
-                                        clicked => { root.play-list("queue", i); }
-                                    menu(x, y) => { root.song-menu("queue", i, x, y); }
-                                    }
-                                }
-                            }
-                        }
-                        if root.lyrics-open: LyricsPanel {
-                            x: parent.width - self.width * (1 - root.drawer-in);
-                            width: min(440px, parent.width * 0.6);
-                            lines: root.lyric-lines;
-                            current: root.lyric-current;
-                            synced: root.lyric-synced;
-                            status: root.lyric-status;
-                            provider: root.lyric-provider;
-                            providers: root.lyric-providers;
-                            can-translate: root.lyric-can-translate;
-                            translate-on: root.lyric-translate-on;
-                            can-romanize: root.lyric-can-romanize;
-                            romanize-on: root.lyric-romanize-on;
-                            seek-to(ms) => { root.lyric-seek(ms); }
-                            pick-provider(i) => { root.lyric-pick-provider(i); }
-                            toggle-translate => { root.lyric-toggle-translate(); }
-                            toggle-romanize => { root.lyric-toggle-romanize(); }
-                            close => {
-                                root.lyrics-open = false;
-                                root.lyrics-shown(false);
-                            }
-                        }
-                        if root.comments-open: CommentsPanel {
-                            x: parent.width - self.width * (1 - root.drawer-in);
-                            width: min(440px, parent.width * 0.6);
-                            items: root.comment-items;
-                            status: root.comment-status;
-                            can-load-more: root.comment-more;
-                            loading: root.comment-loading;
-                            action(i) => { root.comment-action(i); }
-                            load-more => { root.comment-load-more(); }
-                            close => {
-                                root.comments-open = false;
-                                root.comments-shown(false);
-                            }
-                        }
                         if root.toast != "": Rectangle {
                             y: parent.height - self.height - 16px + root.toast-in * 20px;
                             opacity: 1 - root.toast-in;
@@ -1627,59 +1704,86 @@ export component AppWindow inherits Window {
                 liked: root.liked;
                 shuffle: root.shuffle;
                 repeat: root.repeat;
-                queue-open: root.queue-open;
-                lyrics-open: root.lyrics-open;
-                comments-open: root.comments-open;
                 volume <=> root.volume;
                 eq-on: root.eq-enabled;
-                sleep-text: root.sleep-text;
                 show-equalizer => { root.show-equalizer(); }
-                sleep-menu(x, y) => { root.sleep-menu(x, y); }
                 toggle-play => { root.toggle-play(); }
                 previous => { root.previous(); }
                 next => { root.next(); }
                 seek(v) => { root.seek(v); }
                 volume-changed(v) => { root.volume-changed(v); }
                 toggle-like => { root.toggle-like(); }
-                expand => { root.np-show(); }
+                expand => { root.open-np-tab(-1); }
+                show-queue => { root.open-np-tab(0); }
+                now-action(a) => { root.now-action(a, 0, 0); }
+                mini-player => { root.shortcut("mini"); }
                 toggle-shuffle => { root.toggle-shuffle(); }
                 cycle-repeat => { root.cycle-repeat(); }
-                toggle-queue => {
-                    root.queue-open = !root.queue-open;
-                    if (root.queue-open && root.lyrics-open) {
-                        root.lyrics-open = false;
-                        root.lyrics-shown(false);
-                    }
-                    if (root.queue-open && root.comments-open) {
-                        root.comments-open = false;
-                        root.comments-shown(false);
-                    }
-                }
-                toggle-lyrics => {
-                    root.lyrics-open = !root.lyrics-open;
-                    if (root.lyrics-open) {
-                        root.queue-open = false;
-                        if (root.comments-open) {
-                            root.comments-open = false;
-                            root.comments-shown(false);
-                        }
-                    }
-                    root.lyrics-shown(root.lyrics-open);
-                }
-                toggle-comments => {
-                    root.comments-open = !root.comments-open;
-                    if (root.comments-open) {
-                        root.queue-open = false;
-                        if (root.lyrics-open) {
-                            root.lyrics-open = false;
-                            root.lyrics-shown(false);
-                        }
-                    }
-                    root.comments-shown(root.comments-open);
-                }
                 format-time(v) => { return root.format-time(v); }
             }
         }
+    }
+    // The expanded player covers the whole window, like the Kotlin modal.
+    if root.np-open: NowPlayingView {
+        y: root.np-in * 48px;
+        opacity: 1 - root.np-in;
+        art-url: root.np-art;
+        title: root.now.title;
+        subtitle: root.now.subtitle;
+        liked: root.liked;
+        video-mode: root.np-video-mode;
+        frame: root.np-frame;
+        has-frame: root.np-has-frame;
+        canvas: root.np-canvas;
+        has-canvas: root.np-has-canvas;
+        video-status: root.np-video-status;
+        video-loading: root.np-video-loading;
+        has-song: root.has-song;
+        playing: root.playing;
+        loading: root.loading;
+        progress: root.progress;
+        position-text: root.position-text;
+        duration-text: root.duration-text;
+        shuffle: root.shuffle;
+        repeat: root.repeat;
+        sleep-text: root.sleep-text;
+        tab: root.lyrics-open ? 1 : root.comments-open ? 2 : 0;
+        queue: root.queue;
+        now-index: root.now-index;
+        lyric-lines: root.lyric-lines;
+        lyric-current: root.lyric-current;
+        lyric-synced: root.lyric-synced;
+        lyric-status: root.lyric-status;
+        lyric-provider: root.lyric-provider;
+        lyric-providers: root.lyric-providers;
+        lyric-can-translate: root.lyric-can-translate;
+        lyric-translate-on: root.lyric-translate-on;
+        lyric-can-romanize: root.lyric-can-romanize;
+        lyric-romanize-on: root.lyric-romanize-on;
+        comment-items: root.comment-items;
+        comment-status: root.comment-status;
+        comment-more: root.comment-more;
+        comment-loading: root.comment-loading;
+        close => { root.np-close(); }
+        toggle-video => { root.np-toggle-video(); }
+        toggle-like => { root.toggle-like(); }
+        toggle-play => { root.toggle-play(); }
+        previous => { root.previous(); }
+        next => { root.next(); }
+        seek(v) => { root.seek(v); }
+        toggle-shuffle => { root.toggle-shuffle(); }
+        cycle-repeat => { root.cycle-repeat(); }
+        action(a, x, y) => { root.now-action(a, x, y); }
+        set-tab(t) => { root.set-np-tab(t); }
+        play-queue(i) => { root.play-list("queue", i); }
+        queue-menu(i, x, y) => { root.song-menu("queue", i, x, y); }
+        lyric-seek(ms) => { root.lyric-seek(ms); }
+        lyric-pick-provider(i) => { root.lyric-pick-provider(i); }
+        lyric-toggle-translate => { root.lyric-toggle-translate(); }
+        lyric-toggle-romanize => { root.lyric-toggle-romanize(); }
+        comment-action(i) => { root.comment-action(i); }
+        comment-load-more => { root.comment-load-more(); }
+        format-time(v) => { return root.format-time(v); }
     }
     if root.menu-open: TouchArea {
         // Click outside closes the menu.
