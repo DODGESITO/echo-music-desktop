@@ -63,6 +63,7 @@ export component IconButton inherits Rectangle {
     height: 36px;
     border-radius: self.width / 2;
     background: touch.has-hover && root.enabled ? #ffffff14 : transparent;
+    animate background { duration: 120ms; }
     Icon {
         d: root.icon;
         size: root.icon-size;
@@ -86,6 +87,7 @@ export component PillButton inherits Rectangle {
     height: 40px;
     border-radius: 20px;
     background: root.primary ? (touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent) : (touch.has-hover ? #ffffff1f : #ffffff12);
+    animate background { duration: 140ms; easing: ease-out; }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 20px;
@@ -243,6 +245,7 @@ export component NavItem inherits Rectangle {
     background: root.selected ? Theme.accent.with-alpha(0.12) : touch.has-hover ? Theme.surface-elevated : transparent;
     border-width: 1px;
     border-color: root.selected ? Theme.accent.with-alpha(0.5) : transparent;
+    animate background, border-color { duration: 160ms; easing: ease-out; }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -274,6 +277,7 @@ export component Chip inherits Rectangle {
     height: 34px;
     border-radius: 17px;
     background: root.selected ? Theme.text : touch.has-hover ? #ffffff1f : #ffffff12;
+    animate background { duration: 140ms; easing: ease-out; }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -303,6 +307,7 @@ export component SongItem inherits Rectangle {
     height: 60px;
     border-radius: 10px;
     background: touch.has-hover && !root.song.unavailable ? Theme.surface-elevated : transparent;
+    animate background { duration: 140ms; easing: ease-out; }
     // Greyed out like in YouTube Music when the song can't be played here.
     opacity: root.song.unavailable ? 0.4 : 1;
     touch := TouchArea {
@@ -475,8 +480,9 @@ export component Card inherits Rectangle {
             url: root.card.art-url;
             placeholder: root.card.kind == 3 ? Icons.person : root.card.kind == 1 ? Icons.album : root.card.kind == 0 ? Icons.note : Icons.queue;
             Rectangle {
-                visible: touch.has-hover;
-                background: #00000055;
+                background: #000000;
+                opacity: touch.has-hover ? 0.3 : 0;
+                animate opacity { duration: 160ms; easing: ease-out; }
             }
         }
         if root.card.kind != 4: Text {
@@ -550,4 +556,50 @@ export component ShelfView inherits VerticalLayout {
             }
         }
     }
+}
+
+// Centered message for an empty list: icon in a circle, a title and a hint.
+export component EmptyState inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    spacing: 10px;
+    Rectangle { vertical-stretch: 1; }
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 72px;
+            height: 72px;
+            border-radius: 36px;
+            background: Theme.accent.with-alpha(0.12);
+            Icon {
+                d: root.icon;
+                size: 32px;
+                tint: Theme.accent;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+    Rectangle { height: 4px; }
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: 17px;
+        font-weight: 700;
+        horizontal-alignment: center;
+    }
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            max-width: 380px;
+            text: root.text;
+            color: Theme.text-secondary;
+            font-size: 13px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+    // A bit more room below, so it sits slightly above the middle.
+    Rectangle { vertical-stretch: 1.6; }
 }

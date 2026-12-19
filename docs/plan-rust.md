@@ -130,6 +130,7 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 - Botones ⏮ ⏯ ⏭ en la vista previa de la barra de tareas.
 - Atajos de teclado: espacio, flechas, M, N, P, L, S, R, Ctrl+F/M/W/Q y Esc. Solo usan teclas que nadie más tomó, así que escribir en un campo no los activa (probado).
 - Mini reproductor e isla dinámica (cerrada, una píldora arriba con la canción; abierta al pasar el mouse, con carátula, progreso y controles). Aparecen sin quitar el foco al juego o programa que tengas al frente, y la isla se oculta sola con un programa en pantalla completa.
+  - Desde 2.0.0-beta.2 la isla tiene lo mismo que la de la versión anterior: anillo de progreso, reloj y barras al ritmo cerrada; una píldora con la letra en vivo; abierta, tres páginas (reproductor, a continuación y controles con volumen, aleatorio, repetir, me gusta y temporizador) y la vista con letra teñida con el color de la carátula. Cambia de tamaño con una animación suave y la forma de muesca pegada al borde.
 - Estado "Escuchando" en Discord, con el mismo id de app que Kotlin (se puede apagar).
 - Sección "Ventana y sistema" en Ajustes con todas estas opciones.
 - Mediciones: **60–66 MB de RAM** reproduciendo con la isla, **~77 MB** con isla y mini reproductor abiertos; 0,1 % de CPU.

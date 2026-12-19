@@ -2,7 +2,7 @@ import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
 import { Tray } from "tray.slint";
 import { MiniPlayer, Island, IslandSong } from "popups.slint";
-import { SongMenu, MenuEntry } from "widgets.slint";
+import { SongMenu, MenuEntry, EmptyState } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
 import { WrappedArtist, WrappedDialog } from "wrapped.slint";
@@ -551,6 +551,30 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     in-out property <Page> page: Page.home;
+    // Entrance animations: each counter goes up when something appears, and its animated copy
+    // trails behind for a moment; the difference (1 → 0) moves and fades the new content in.
+    property <int> page-ticks;
+    property <float> page-anim: self.page-ticks;
+    animate page-anim { duration: 280ms; easing: ease-out; }
+    property <float> page-in: clamp(self.page-ticks - self.page-anim, 0, 1);
+    changed detail => { self.page-ticks += 1; }
+    property <int> drawer-ticks;
+    property <float> drawer-anim: self.drawer-ticks;
+    animate drawer-anim { duration: 300ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
+    property <float> drawer-in: clamp(self.drawer-ticks - self.drawer-anim, 0, 1);
+    changed lyrics-open => { if (self.lyrics-open) { self.drawer-ticks += 1; } }
+    changed queue-open => { if (self.queue-open) { self.drawer-ticks += 1; } }
+    changed comments-open => { if (self.comments-open) { self.drawer-ticks += 1; } }
+    property <int> np-ticks;
+    property <float> np-anim: self.np-ticks;
+    animate np-anim { duration: 320ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
+    property <float> np-in: clamp(self.np-ticks - self.np-anim, 0, 1);
+    changed np-open => { if (self.np-open) { self.np-ticks += 1; } }
+    property <int> toast-ticks;
+    property <float> toast-anim: self.toast-ticks;
+    animate toast-anim { duration: 240ms; easing: ease-out; }
+    property <float> toast-in: clamp(self.toast-ticks - self.toast-anim, 0, 1);
+    changed toast => { if (self.toast != "") { self.toast-ticks += 1; } }
     in property <bool> can-back;
     in-out property <string> query;
 
@@ -893,7 +917,10 @@ export component AppWindow inherits Window {
     // Keyboard shortcuts the Rust side handles ("toggle", "next", "hide", ...).
     callback shortcut(string);
 
-    changed page => { root.page-shown(root.page); }
+    changed page => {
+        root.page-ticks += 1;
+        root.page-shown(root.page);
+    }
 
     keys := FocusScope {
         init => { self.focus(); }
@@ -1038,6 +1065,9 @@ export component AppWindow inherits Window {
                     // Content
                     Rectangle {
                         vertical-stretch: 1;
+                        Rectangle {
+                        y: root.page-in * 16px;
+                        opacity: 1 - root.page-in;
                         if root.page == Page.search: VerticalLayout {
                             padding-left: 20px;
                             padding-right: 20px;
@@ -1239,11 +1269,13 @@ export component AppWindow inherits Window {
                             if (root.library-tab == 3 || root.library-tab == 4) && root.library-summary != "": Text {
                                 text: root.library-summary;
                                 color: Theme.text-secondary;
+                                vertical-stretch: 0;
                                 font-size: 13px;
                                 wrap: word-wrap;
                             }
                             if root.library-tab < 5 && root.library-tab != 2: HorizontalLayout {
                                 alignment: start;
+                                vertical-stretch: 0;
                                 spacing: 10px;
                                 if root.library-songs.length > 0: PillButton {
                                     text: "Reproducir";
@@ -1267,15 +1299,19 @@ export component AppWindow inherits Window {
                                     clicked => { root.local-clear-folders(); }
                                 }
                             }
-                            if root.library-tab < 5 && root.library-tab != 2 && root.library-songs.length == 0: Text {
-                                text: root.library-tab == 0 ? "Aún no tienes favoritos. Toca el corazón en el reproductor para guardar una canción."
+                            if root.library-tab < 5 && root.library-tab != 2 && root.library-songs.length == 0: EmptyState {
+                                vertical-stretch: 1;
+                                icon: root.library-tab == 0 ? Icons.favorite-border : root.library-tab == 1 ? Icons.queue : root.library-tab == 3 ? Icons.download : Icons.folder;
+                                title: root.library-tab == 0 ? "Aún no tienes favoritos"
+                                    : root.library-tab == 1 ? "Tu historial está vacío"
+                                    : root.library-tab == 3 ? "No hay descargas"
+                                    : "Sin música de tu PC";
+                                text: root.library-tab == 0 ? "Toca el corazón en el reproductor para guardar una canción."
                                     : root.library-tab == 1 ? "Aquí aparecerán las canciones que escuches."
-                                    : root.library-tab == 3 ? "Descarga canciones desde su menú (⋯) para escucharlas sin internet."
+                                    : root.library-tab == 3 ? "Descarga canciones desde su menú de opciones para escucharlas sin internet."
                                     : "Tus archivos de música (MP3, M4A, FLAC, OGG, WAV) aparecerán aquí.";
-                                color: Theme.text-secondary;
-                                wrap: word-wrap;
                             }
-                            if root.library-tab < 5 && root.library-tab != 2: ListView {
+                            if root.library-tab < 5 && root.library-tab != 2 && root.library-songs.length > 0: ListView {
                                 vertical-stretch: 1;
                                 for song[i] in root.library-songs: SongItem {
                                     song: song;
@@ -1403,7 +1439,10 @@ export component AppWindow inherits Window {
                             save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
                             clear-translation-key => { root.clear-translation-key(); }
                         }
+                        }
                         if root.np-open: NowPlayingView {
+                            y: root.np-in * 48px;
+                            opacity: 1 - root.np-in;
                             art-url: root.np-art;
                             title: root.now.title;
                             subtitle: root.now.subtitle;
@@ -1421,7 +1460,7 @@ export component AppWindow inherits Window {
                         }
                         // Queue drawer
                         if root.queue-open: Rectangle {
-                            x: parent.width - self.width;
+                            x: parent.width - self.width * (1 - root.drawer-in);
                             width: 360px;
                             background: Theme.surface;
                             Rectangle {
@@ -1463,7 +1502,7 @@ export component AppWindow inherits Window {
                             }
                         }
                         if root.lyrics-open: LyricsPanel {
-                            x: parent.width - self.width;
+                            x: parent.width - self.width * (1 - root.drawer-in);
                             width: min(440px, parent.width * 0.6);
                             lines: root.lyric-lines;
                             current: root.lyric-current;
@@ -1485,7 +1524,7 @@ export component AppWindow inherits Window {
                             }
                         }
                         if root.comments-open: CommentsPanel {
-                            x: parent.width - self.width;
+                            x: parent.width - self.width * (1 - root.drawer-in);
                             width: min(440px, parent.width * 0.6);
                             items: root.comment-items;
                             status: root.comment-status;
@@ -1499,7 +1538,8 @@ export component AppWindow inherits Window {
                             }
                         }
                         if root.toast != "": Rectangle {
-                            y: parent.height - self.height - 16px;
+                            y: parent.height - self.height - 16px + root.toast-in * 20px;
+                            opacity: 1 - root.toast-in;
                             x: (parent.width - self.width) / 2;
                             width: min(parent.width - 40px, toast-text.preferred-width + 32px);
                             height: 40px;
