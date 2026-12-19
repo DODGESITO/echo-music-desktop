@@ -7,7 +7,7 @@ El plan completo, por fases, está en [docs/plan-rust.md](docs/plan-rust.md).
 
 ## Estado
 
-**2.0.0-beta.1:** las mismas funciones que la versión Kotlin 1.3.6, con los mismos datos de
+**2.0.0-beta.2:** las mismas funciones que la versión Kotlin 1.3.6, con los mismos datos de
 `~/.echomusic`. Su instalador reemplaza a la 1.3.x y se actualiza solo. Ver `docs/plan-rust.md`.
 
 | | Kotlin 1.3.6 | Rust (esta rama) |
