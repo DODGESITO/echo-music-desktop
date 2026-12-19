@@ -3,6 +3,7 @@
 
 mod account;
 mod ai;
+mod appearance;
 mod art;
 mod backup;
 mod blocks;
@@ -137,6 +138,7 @@ struct App {
     /// Browser sign-in window in progress.
     login: Option<login::Login>,
     syncing: bool,
+    account_library: account::AccountLibrary,
 
     lyrics_client: Arc<lyrics::LyricsClient>,
     lyrics: lyrics_view::LyricsState,
@@ -239,6 +241,11 @@ fn main() {
 
     let ui = AppWindow::new().expect("create window");
     art::init(&ui, agent.clone());
+    let (accent, background) = appearance::saved(&prefs);
+    appearance::set(accent, background);
+    appearance::theme_window!("main", ui);
+    ui.set_ap_accent(accent as i32);
+    ui.set_ap_background(background as i32);
     ui.set_volume(prefs.volume());
     engine.set_volume(prefs.volume());
     ui.set_shuffle(prefs.shuffle());
@@ -292,6 +299,7 @@ fn main() {
             account: None,
             login: None,
             syncing: false,
+            account_library: Default::default(),
             lyrics_client: lyrics::LyricsClient::new(yt.clone()),
             lyrics: Default::default(),
             comments: Default::default(),
@@ -444,6 +452,22 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_audio_options_changed(|| {
         with_app(sound::options_changed);
+    });
+    ui.on_appearance_changed(|| {
+        with_app(|app, ui| {
+            let accent = ui
+                .get_ap_accent()
+                .clamp(0, appearance::ACCENTS.len() as i32 - 1) as usize;
+            let background =
+                ui.get_ap_background()
+                    .clamp(0, appearance::BACKGROUNDS.len() as i32 - 1) as usize;
+            appearance::set(accent, background);
+            app.prefs.set_theme(
+                appearance::ACCENTS[accent].0,
+                appearance::BACKGROUNDS[background].0,
+            );
+            app.prefs_dirty = true;
+        });
     });
     ui.on_show_equalizer(|| {
         with_app(sound::show_equalizer);
@@ -690,6 +714,12 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_sync_now(|| {
         with_app(account::sync);
+    });
+    ui.on_library_reload(|| {
+        with_app(|app, ui| {
+            account::load_library(app, true);
+            show_library(app, ui);
+        });
     });
     ui.on_search(|query| {
         with_app(|app, ui| search(app, ui, query.trim().to_string()));
@@ -1181,12 +1211,35 @@ fn show_library(app: &mut App, ui: &AppWindow) {
         offline::downloaded_songs(app).len(),
         offline::local_songs(app).len(),
         0,
+        app.account_library.albums.len(),
+        app.account_library.artists.len(),
     ];
     ui.set_library_counts(ModelRc::new(VecModel::from(
         counts.map(|n| n as i32).to_vec(),
     )));
     if tab == 5 {
         spotify_view::show(app, ui);
+        return;
+    }
+    if tab == 6 || tab == 7 {
+        account::load_library(app, false);
+        let lib = &app.account_library;
+        let items = if tab == 6 {
+            lib.albums.clone()
+        } else {
+            lib.artists.clone()
+        };
+        let state = if app.account.is_none() {
+            0
+        } else if lib.loading && items.is_empty() {
+            1
+        } else {
+            2
+        };
+        ui.set_library_cards_state(state);
+        ui.set_library_cards_loading(lib.loading);
+        let cards: Vec<CardData> = items.iter().map(|it| card(app, it)).collect();
+        ui.set_library_cards(ModelRc::new(VecModel::from(cards)));
         return;
     }
     if tab == 2 {

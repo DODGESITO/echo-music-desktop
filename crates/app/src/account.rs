@@ -10,6 +10,45 @@ const SIGNED_OUT: i32 = 0;
 const SIGNING_IN: i32 = 1;
 const SIGNED_IN: i32 = 2;
 
+/// Albums and artists saved in the user's YouTube Music library (Biblioteca tabs).
+#[derive(Default)]
+pub struct AccountLibrary {
+    pub albums: Vec<ytmusic::Item>,
+    pub artists: Vec<ytmusic::Item>,
+    pub loaded: bool,
+    pub loading: bool,
+}
+
+/// Reads the saved albums and artists, once per session unless `force`.
+pub fn load_library(app: &mut App, force: bool) {
+    let lib = &mut app.account_library;
+    if app.account.is_none() || lib.loading || (lib.loaded && !force) {
+        return;
+    }
+    lib.loading = true;
+    let yt = app.yt.clone();
+    thread::spawn(move || {
+        let albums = yt.library_albums();
+        let artists = yt.library_artists();
+        later(move |app, ui| {
+            let lib = &mut app.account_library;
+            lib.loading = false;
+            if let (Err(error), Err(_)) = (&albums, &artists) {
+                log::warn!("account library: {error}");
+                show_toast(
+                    ui,
+                    "No se pudo cargar tu biblioteca de YouTube Music".into(),
+                );
+            } else {
+                lib.albums = albums.unwrap_or_default();
+                lib.artists = artists.unwrap_or_default();
+                lib.loaded = true;
+            }
+            show_library(app, ui);
+        });
+    });
+}
+
 /// On start: reuse the saved session, if there is one.
 pub fn init(app: &mut App, ui: &AppWindow) {
     ui.set_can_browser_login(login::browser_path().is_some());
@@ -121,6 +160,7 @@ pub fn logout(app: &mut App, ui: &AppWindow) {
     store::clear_account(&app.dir);
     app.yt.set_cookie(None);
     app.account = None;
+    app.account_library = AccountLibrary::default();
     ui.set_account_status("Sesión cerrada.".into());
     show_account(app, ui);
     app.home_loaded = false;
@@ -207,6 +247,7 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
 
 fn apply_sync(app: &mut App, ui: &AppWindow, synced: Synced) {
     app.syncing = false;
+    app.account_library.loaded = false;
     let author = synced
         .info
         .as_ref()

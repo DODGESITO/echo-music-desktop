@@ -777,6 +777,9 @@ export component EmptyState inherits VerticalLayout {
     in property <string> icon;
     in property <string> title;
     in property <string> text;
+    // Optional accent button below the text.
+    in property <string> button;
+    callback action;
     spacing: 10px;
     Rectangle { vertical-stretch: 1; }
     HorizontalLayout {
@@ -812,6 +815,15 @@ export component EmptyState inherits VerticalLayout {
             font-size: 13px;
             wrap: word-wrap;
             horizontal-alignment: center;
+        }
+    }
+    if root.button != "": HorizontalLayout {
+        alignment: center;
+        padding-top: 6px;
+        PillButton {
+            text: root.button;
+            primary: true;
+            clicked => { root.action(); }
         }
     }
     // A bit more room below, so it sits slightly above the middle.

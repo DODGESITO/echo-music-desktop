@@ -1,7 +1,7 @@
 // Ajustes: YouTube Music account (sign in, sync, sign out).
 import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, PillButton, Artwork, PillTab, Switch, Slider } from "widgets.slint";
+import { Icon, PillButton, Artwork, PillTab, Switch, Slider, Chip } from "widgets.slint";
 
 // A settings card (Kotlin's SettingsCard): accent icon and monospace title.
 component Section inherits Rectangle {
@@ -97,6 +97,10 @@ export component SettingsPage inherits ScrollView {
     in-out property <bool> au-sponsor;
     in-out property <bool> au-canvas;
     callback audio-options-changed;
+    // Apariencia: accent and background indexes (order of appearance.rs).
+    in-out property <int> ap-accent;
+    in-out property <int> ap-background;
+    callback appearance-changed;
     callback show-equalizer;
     callback system-options-changed;
     // Echo Connect
@@ -167,18 +171,82 @@ export component SettingsPage inherits ScrollView {
             viewport-width: tabs.preferred-width;
             tabs := HorizontalLayout {
                 spacing: 8px;
-                for t[i] in [
-                    { icon: Icons.account-circle, text: "Cuentas" },
-                    { icon: Icons.equalizer, text: "Reproducción" },
-                    { icon: Icons.translate, text: "Letras e IA" },
-                    { icon: Icons.lock, text: "Privacidad" },
-                    { icon: Icons.computer, text: "Sistema" },
-                    { icon: Icons.info, text: "Acerca de" },
+                // Kotlin's order; `id` is the tab number used below.
+                for t in [
+                    { id: 0, icon: Icons.account-circle, text: "Cuentas" },
+                    { id: 1, icon: Icons.equalizer, text: "Reproducción" },
+                    { id: 2, icon: Icons.translate, text: "Letras e IA" },
+                    { id: 6, icon: Icons.palette, text: "Apariencia" },
+                    { id: 3, icon: Icons.lock, text: "Privacidad" },
+                    { id: 4, icon: Icons.computer, text: "Sistema" },
+                    { id: 5, icon: Icons.info, text: "Acerca de" },
                 ]: PillTab {
                     icon: t.icon;
                     text: t.text;
-                    selected: root.tab == i;
-                    clicked => { root.tab = i; }
+                    selected: root.tab == t.id;
+                    clicked => { root.tab = t.id; }
+                }
+            }
+        }
+        if root.tab == 6: Section {
+            icon: Icons.palette;
+            title: "APARIENCIA";
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Color de acento"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Botones, canción actual y detalles de toda la app."; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    for c[i] in [#ED5564, #4F8EF7, #3DDC84, #9C6ADE, #FF8A3D, #FF5FA2, #22C3D6, #F5C542]: Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 14px;
+                        background: c;
+                        border-width: root.ap-accent == i ? 3px : 0px;
+                        border-color: #FFFFFF;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.ap-accent = i; root.appearance-changed(); }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Portada animada (Canvas)"; color: Theme.text; font-size: 14px; }
+                    Note { text: "En el reproductor grande, muestra el video corto de la portada cuando la canción lo tiene (Spotify con tu cuenta, o Apple Music)."; }
+                }
+                Switch {
+                    checked <=> root.au-canvas;
+                    toggled => { root.audio-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Fondo"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Negro puro ahorra energía en pantallas OLED; Grafito es un poco más claro."; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    for name[i] in ["Oscuro", "Negro puro", "Grafito"]: Chip {
+                        y: (parent.height - self.height) / 2;
+                        text: name;
+                        selected: root.ap-background == i;
+                        clicked => { root.ap-background = i; root.appearance-changed(); }
+                    }
                 }
             }
         }
@@ -426,19 +494,6 @@ export component SettingsPage inherits ScrollView {
                 }
                 Switch {
                     checked <=> root.au-sponsor;
-                    toggled => { root.audio-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Portada animada (Canvas)"; color: Theme.text; font-size: 14px; }
-                    Note { text: "En el reproductor grande, muestra el video corto de la portada cuando la canción lo tiene (Spotify con tu cuenta, o Apple Music)."; }
-                }
-                Switch {
-                    checked <=> root.au-canvas;
                     toggled => { root.audio-options-changed(); }
                 }
             }

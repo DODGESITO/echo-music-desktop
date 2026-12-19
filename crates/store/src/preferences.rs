@@ -312,6 +312,21 @@ impl Preferences {
         self.values.insert("normalizeAudio".into(), Value::from(on));
     }
 
+    /// Apariencia: accent (RED, BLUE, …) and background (DARK, BLACK, GRAPHITE) names.
+    pub fn theme(&self) -> (String, String) {
+        (
+            self.str_or("themeAccent", "RED"),
+            self.str_or("themeBackground", "DARK"),
+        )
+    }
+
+    pub fn set_theme(&mut self, accent: &str, background: &str) {
+        self.values
+            .insert("themeAccent".into(), Value::from(accent));
+        self.values
+            .insert("themeBackground".into(), Value::from(background));
+    }
+
     /// QUIET, NORMAL, LOUD or AGGRESSIVE, as in the Kotlin app.
     pub fn loudness_preset(&self) -> String {
         let preset = self.str_or("loudnessPreset", "NORMAL");

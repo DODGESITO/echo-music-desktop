@@ -1245,6 +1245,9 @@ export component AppWindow inherits Window {
     in property <string> au-equalizer;
     in-out property <bool> au-sponsor;
     in-out property <bool> au-canvas;
+    in-out property <int> ap-accent;
+    in-out property <int> ap-background;
+    callback appearance-changed();
     callback audio-options-changed;
     in-out property <bool> eq-open;
     // Echo Connect
@@ -1328,7 +1331,11 @@ export component AppWindow inherits Window {
     // Biblioteca: counts of each tab, and its buttons ("new" opens the Nueva menu).
     // Ajustes: the selected section tab.
     in-out property <int> settings-tab;
-    in property <[int]> library-counts: [0, 0, 0, 0, 0, 0];
+    in property <[int]> library-counts: [0, 0, 0, 0, 0, 0, 0, 0];
+    // Álbumes (6) and Artistas (7): saved in YouTube Music. State 0 signed out, 1 loading, 2 shown.
+    in property <[CardData]> library-cards;
+    in property <int> library-cards-state;
+    in property <bool> library-cards-loading;
     callback library-action(string, length, length);
 
     // Lyrics drawer
@@ -1513,6 +1520,7 @@ export component AppWindow inherits Window {
     callback play-detail(bool);
     callback detail-radio;
     callback library-tab-changed(int);
+    callback library-reload();
     callback toggle-play;
     callback previous;
     callback next;
@@ -1798,19 +1806,22 @@ export component AppWindow inherits Window {
                                 viewport-width: tabs.preferred-width;
                                 tabs := HorizontalLayout {
                                     spacing: 8px;
-                                    for tab[t] in [
-                                        { icon: Icons.favorite, text: "Favoritos" },
-                                        { icon: Icons.history, text: "Historial" },
-                                        { icon: Icons.queue, text: "Playlists" },
-                                        { icon: Icons.download-done, text: "Descargas" },
-                                        { icon: Icons.computer, text: "En este PC" },
-                                        { icon: Icons.library-music, text: "Spotify" },
+                                    // Same order as the Kotlin app; `id` is the tab number Rust uses.
+                                    for tab in [
+                                        { id: 0, icon: Icons.favorite, text: "Favoritos" },
+                                        { id: 1, icon: Icons.history, text: "Historial" },
+                                        { id: 2, icon: Icons.queue, text: "Playlists" },
+                                        { id: 6, icon: Icons.album, text: "Álbumes" },
+                                        { id: 7, icon: Icons.person, text: "Artistas" },
+                                        { id: 3, icon: Icons.download-done, text: "Descargas" },
+                                        { id: 4, icon: Icons.computer, text: "En este PC" },
+                                        { id: 5, icon: Icons.library-music, text: "Spotify" },
                                     ]: PillTab {
                                         icon: tab.icon;
                                         text: tab.text;
-                                        count: root.library-counts[t];
-                                        selected: root.library-tab == t;
-                                        clicked => { root.library-tab = t; root.library-tab-changed(t); }
+                                        count: root.library-counts[tab.id];
+                                        selected: root.library-tab == tab.id;
+                                        clicked => { root.library-tab = tab.id; root.library-tab-changed(tab.id); }
                                     }
                                 }
                             }
@@ -1907,6 +1918,59 @@ export component AppWindow inherits Window {
                                     menu(x, y) => { root.song-menu("library", i, x, y); }
                                 }
                             }
+                            if root.library-tab >= 6 && root.library-cards-state == 0: EmptyState {
+                                vertical-stretch: 1;
+                                icon: root.library-tab == 6 ? Icons.album : Icons.person;
+                                title: "Conecta tu cuenta de YouTube Music";
+                                text: "Aquí aparecen los " + (root.library-tab == 6 ? "álbumes" : "artistas") + " que guardaste en tu biblioteca de YouTube Music.";
+                                button: "Conectar YouTube Music";
+                                action => { root.page = Page.settings; }
+                            }
+                            if root.library-tab >= 6 && root.library-cards-state == 1: EmptyState {
+                                vertical-stretch: 1;
+                                icon: Icons.sync;
+                                title: "Cargando tu biblioteca…";
+                                text: "Leyendo los " + (root.library-tab == 6 ? "álbumes" : "artistas") + " de YouTube Music.";
+                            }
+                            if root.library-tab >= 6 && root.library-cards-state == 2 && root.library-cards.length == 0: EmptyState {
+                                vertical-stretch: 1;
+                                icon: root.library-tab == 6 ? Icons.album : Icons.person;
+                                title: "No tienes " + (root.library-tab == 6 ? "álbumes" : "artistas") + " guardados";
+                                text: "Guarda " + (root.library-tab == 6 ? "álbumes" : "artistas") + " en YouTube Music y aparecerán aquí.";
+                                button: "Actualizar";
+                                action => { root.library-reload(); }
+                            }
+                            if root.library-tab >= 6 && root.library-cards-state == 2 && root.library-cards.length > 0: HorizontalLayout {
+                                vertical-stretch: 0;
+                                spacing: 10px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    text: root.library-cards.length + " " + (root.library-tab == 6 ? "álbumes" : "artistas") + " en tu biblioteca de YouTube Music";
+                                    color: Theme.text-secondary;
+                                    font-size: 13px;
+                                    overflow: elide;
+                                }
+                                LibraryAction {
+                                    icon: Icons.sync;
+                                    text: root.library-cards-loading ? "Actualizando…" : "Actualizar";
+                                    clicked => { root.library-reload(); }
+                                }
+                            }
+                            if root.library-tab >= 6 && root.library-cards-state == 2 && root.library-cards.length > 0: Flickable {
+                                vertical-stretch: 1;
+                                // Like Kotlin's adaptive grid: as many 160 px cards as fit, gaps share the rest.
+                                property <int> columns: max(1, floor((self.width + 14px) / 174px));
+                                property <length> gap: self.columns > 1 ? (self.width - self.columns * 160px) / (self.columns - 1) : 0px;
+                                viewport-height: ceil(root.library-cards.length / self.columns) * 236px;
+                                for item[i] in root.library-cards: Card {
+                                    x: mod(i, parent.columns) * (160px + parent.gap);
+                                    y: floor(i / parent.columns) * 236px;
+                                    height: 222px;
+                                    card: item;
+                                    clicked => { root.open-card(item); }
+                                }
+                            }
                             if root.library-tab == 2 && root.library-playlists.length == 0: EmptyState {
                                 vertical-stretch: 1;
                                 icon: Icons.queue;
@@ -1978,6 +2042,9 @@ export component AppWindow inherits Window {
                             au-equalizer: root.au-equalizer;
                             au-sponsor <=> root.au-sponsor;
                             au-canvas <=> root.au-canvas;
+                            ap-accent <=> root.ap-accent;
+                            ap-background <=> root.ap-background;
+                            appearance-changed => { root.appearance-changed(); }
                             audio-options-changed => { root.audio-options-changed(); }
                             show-equalizer => { root.show-equalizer(); }
                             lb-connected: root.lb-connected;

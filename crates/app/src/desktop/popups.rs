@@ -129,6 +129,7 @@ pub fn update_island_setting(app: &mut App, _ui: &AppWindow) {
 }
 
 fn install_island(app: &mut App, ui: &AppWindow, island: Island) {
+    crate::appearance::theme_window!("island", island);
     island.global::<Art>().on_get(|url, _| art::get(&url));
     let weak = island.as_weak();
     art::add_window("island", move || {
@@ -471,6 +472,7 @@ fn open_mini(app: &mut App, ui: &AppWindow) {
         }
     };
     mini.set_on_top(test_mode_name().is_none());
+    crate::appearance::theme_window!("mini", mini);
     mini.global::<Art>().on_get(|url, _| art::get(&url));
     let weak = mini.as_weak();
     art::add_window("mini", move || {

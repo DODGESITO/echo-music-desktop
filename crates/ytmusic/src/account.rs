@@ -3,7 +3,7 @@
 
 use crate::client::{WEB_REMIX, YtMusic};
 use crate::error::Error;
-use crate::models::{Item, ItemKind, parse_two_row_item, runs_text, thumbnail_of};
+use crate::models::{Item, ItemKind, page_type, parse_two_row_item, runs_text, thumbnail_of};
 use serde_json::{Value, json};
 
 /// The signed-in Google account, from the account menu.
@@ -37,21 +37,56 @@ impl YtMusic {
     /// Playlists in the user's library (without "Liked music" and "Episodes").
     pub fn library_playlists(&self) -> Result<Vec<Item>, Error> {
         self.require_login()?;
-        let response = self.browse_raw("FEmusic_liked_playlists", None)?;
-        let mut items = two_row_items(&response);
-        let mut token = next_continuation(&response);
-        for _ in 0..MAX_LIBRARY_PAGES {
-            let Some(t) = token.take() else { break };
-            let more = self.browse_continuation_raw(&t)?;
-            items.extend(two_row_items(&more));
-            token = next_continuation(&more);
-        }
+        let mut items = self.library_pages("FEmusic_liked_playlists", two_row_items)?;
         let mut seen = std::collections::HashSet::new();
         items.retain(|i| {
             i.kind == ItemKind::Playlist
                 && !matches!(i.id.trim_start_matches("VL"), "LM" | "SE")
                 && seen.insert(i.id.clone())
         });
+        Ok(items)
+    }
+
+    /// Albums saved in the user's library.
+    pub fn library_albums(&self) -> Result<Vec<Item>, Error> {
+        self.require_login()?;
+        let mut items = self.library_pages("FEmusic_liked_albums", two_row_items)?;
+        let mut seen = std::collections::HashSet::new();
+        items.retain(|i| i.kind == ItemKind::Album && seen.insert(i.id.clone()));
+        Ok(items)
+    }
+
+    /// Followed artists plus the artists of the songs in the library, like the Artists tab
+    /// of YouTube Music.
+    pub fn library_artists(&self) -> Result<Vec<Item>, Error> {
+        self.require_login()?;
+        let followed = self.library_pages("FEmusic_library_corpus_artists", artist_rows);
+        let from_songs = self.library_pages("FEmusic_library_corpus_track_artists", artist_rows);
+        if let (Err(error), Err(_)) = (&followed, &from_songs) {
+            return Err(error.clone());
+        }
+        let mut items = followed.unwrap_or_default();
+        items.extend(from_songs.unwrap_or_default());
+        let mut seen = std::collections::HashSet::new();
+        items.retain(|i| seen.insert(i.id.clone()));
+        Ok(items)
+    }
+
+    /// A library page and the pages after it, read with `parse`.
+    fn library_pages(
+        &self,
+        browse_id: &str,
+        parse: fn(&Value) -> Vec<Item>,
+    ) -> Result<Vec<Item>, Error> {
+        let response = self.browse_raw(browse_id, None)?;
+        let mut items = parse(&response);
+        let mut token = next_continuation(&response);
+        for _ in 0..MAX_LIBRARY_PAGES {
+            let Some(t) = token.take() else { break };
+            let more = self.browse_continuation_raw(&t)?;
+            items.extend(parse(&more));
+            token = next_continuation(&more);
+        }
         Ok(items)
     }
 
@@ -95,6 +130,42 @@ fn two_row_items(response: &Value) -> Vec<Item> {
     found.into_iter().filter_map(parse_two_row_item).collect()
 }
 
+/// Artist rows (`musicResponsiveListItemRenderer` that open an artist page).
+fn artist_rows(response: &Value) -> Vec<Item> {
+    let mut found = Vec::new();
+    crate::pages::collect_renderers(response, "musicResponsiveListItemRenderer", &mut found);
+    found.into_iter().filter_map(parse_artist_row).collect()
+}
+
+fn parse_artist_row(r: &Value) -> Option<Item> {
+    let nav = &r["navigationEndpoint"];
+    let id = nav["browseEndpoint"]["browseId"].as_str()?;
+    if !matches!(
+        page_type(nav),
+        "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL" | ""
+    ) || !id.starts_with("UC")
+    {
+        return None;
+    }
+    let column = |i: usize| {
+        runs_text(&r["flexColumns"][i]["musicResponsiveListItemFlexColumnRenderer"]["text"])
+    };
+    let title = column(0);
+    if title.is_empty() {
+        return None;
+    }
+    Some(Item {
+        kind: ItemKind::Artist,
+        id: id.to_string(),
+        params: None,
+        title,
+        subtitle: column(1),
+        thumbnail: thumbnail_of(&r["thumbnail"]),
+        color: None,
+        song: None,
+    })
+}
+
 /// Grid continuation token, in the old (`continuations`) or new (`continuationItemRenderer`) form.
 fn next_continuation(response: &Value) -> Option<String> {
     let mut found = Vec::new();
@@ -113,6 +184,27 @@ fn next_continuation(response: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_library_artist_rows() {
+        let response = json!({ "contents": [ { "musicResponsiveListItemRenderer": {
+            "navigationEndpoint": { "browseEndpoint": { "browseId": "UCabc",
+                "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": {
+                    "pageType": "MUSIC_PAGE_TYPE_ARTIST" } } } },
+            "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://x/a.jpg" } ] } } },
+            "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Band" } ] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "12 canciones" } ] } } } ] } },
+            { "musicResponsiveListItemRenderer": { "playlistItemData": { "videoId": "v1" },
+                "flexColumns": [ { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Song" } ] } } } ] } } ] });
+        let items = artist_rows(&response);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, ItemKind::Artist);
+        assert_eq!(items[0].id, "UCabc");
+        assert_eq!(items[0].title, "Band");
+        assert_eq!(items[0].subtitle, "12 canciones");
+        assert_eq!(items[0].thumbnail.as_deref(), Some("https://x/a.jpg"));
+    }
 
     #[test]
     fn reads_account_menu() {
