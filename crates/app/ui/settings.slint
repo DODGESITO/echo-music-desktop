@@ -71,6 +71,7 @@ export component SettingsPage inherits ScrollView {
     in-out property <float> au-crossfade;
     in property <string> au-equalizer;
     in-out property <bool> au-sponsor;
+    in-out property <bool> au-canvas;
     callback audio-options-changed;
     callback show-equalizer;
     callback system-options-changed;
@@ -373,6 +374,19 @@ export component SettingsPage inherits ScrollView {
                 }
                 Switch {
                     checked <=> root.au-sponsor;
+                    toggled => { root.audio-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Portada animada (Canvas)"; color: Theme.text; font-size: 14px; }
+                    Note { text: "En el reproductor grande, muestra el video corto de la portada cuando la canción lo tiene (Spotify con tu cuenta, o Apple Music)."; }
+                }
+                Switch {
+                    checked <=> root.au-canvas;
                     toggled => { root.audio-options-changed(); }
                 }
             }

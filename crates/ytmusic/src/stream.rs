@@ -149,6 +149,29 @@ impl YtMusic {
         Ok(stream)
     }
 
+    /// The picture of a video for video mode: an H.264 MP4 up to `max_height` (its sound is not
+    /// used: the song plays it). Muxed 360p ("itag 18") first, as in Kotlin.
+    pub fn video_stream(&self, video_id: &str, max_height: u64) -> Result<VideoStream, Error> {
+        let mut last = Error::Unplayable("no video".into());
+        for client in [&VISIONOS, &ANDROID_VR] {
+            let body = json!({ "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true });
+            match self
+                .post("player", client, body)
+                .and_then(|r| pick_video_format(&r, max_height))
+            {
+                Ok(mut stream) => {
+                    stream.headers = media_headers(&stream.url);
+                    if stream.content_length == 0 {
+                        stream.content_length = self.probe(&stream.url, &stream.headers)?;
+                    }
+                    return Ok(stream);
+                }
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
     /// Runs `yt-dlp -g` for an m4a URL. `Ok(None)` when yt-dlp is missing or found nothing.
     fn yt_dlp_stream(
         &self,
@@ -213,6 +236,59 @@ impl YtMusic {
         let _ = response.body_mut().read_to_vec();
         Ok(total)
     }
+}
+
+/// A video file for video mode.
+#[derive(Clone, Debug)]
+pub struct VideoStream {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub content_length: u64,
+    pub height: u64,
+}
+
+pub(crate) fn pick_video_format(response: &Value, max_height: u64) -> Result<VideoStream, Error> {
+    let playability = &response["playabilityStatus"];
+    let status = playability["status"].as_str().unwrap_or("");
+    if status != "OK" {
+        let reason = playability["reason"].as_str().unwrap_or(status);
+        return Err(Error::Unplayable(reason.to_string()));
+    }
+    let list = |key: &str| {
+        response["streamingData"][key]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    };
+    let height = |f: &Value| f["height"].as_u64().unwrap_or(0);
+    let h264 = |f: &Value| {
+        f["mimeType"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("video/mp4") && m.contains("avc1"))
+            && f["url"].is_string()
+    };
+    // The muxed file is a plain MP4 that Windows can seek in; the video-only ones are
+    // fragmented (DASH) and are only the fallback.
+    let chosen = list("formats")
+        .into_iter()
+        .filter(|f| h264(f) && height(f) <= max_height)
+        .max_by_key(|f| height(f))
+        .or_else(|| {
+            list("adaptiveFormats")
+                .into_iter()
+                .filter(|f| h264(f) && height(f) <= max_height)
+                .max_by_key(|f| (height(f), f["bitrate"].as_u64().unwrap_or(0)))
+        })
+        .ok_or_else(|| Error::Unplayable("no H.264 video format".into()))?;
+    Ok(VideoStream {
+        url: chosen["url"].as_str().unwrap_or_default().to_string(),
+        headers: Vec::new(),
+        content_length: chosen["contentLength"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
+        height: height(&chosen),
+    })
 }
 
 /// Picks the best (or smallest) AAC audio format from a player response.

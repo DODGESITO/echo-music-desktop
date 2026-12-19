@@ -32,6 +32,7 @@ lyrics.workspace = true
 spotify.workspace = true
 echofind.workspace = true
 together.workspace = true
+video.workspace = true
 # DevTools socket of the local sign-in browser window (plain ws:// on 127.0.0.1, no TLS).
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 

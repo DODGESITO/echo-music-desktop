@@ -6,6 +6,7 @@ mod ai;
 mod art;
 mod backup;
 mod blocks;
+mod canvas;
 mod comments_view;
 mod connect;
 mod desktop;
@@ -21,6 +22,7 @@ mod sound;
 mod sponsor;
 mod spotify_view;
 mod together_view;
+mod video_view;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
 use queue::Queue;
@@ -142,6 +144,7 @@ struct App {
     spotify: spotify_view::State,
     echofind: echofind_view::State,
     together: together_view::State,
+    np: video_view::State,
 
     /// Song the open "⋯" menu is about.
     menu: Option<menu::MenuTarget>,
@@ -291,6 +294,7 @@ fn main() {
             spotify: Default::default(),
             echofind: Default::default(),
             together: Default::default(),
+            np: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
             desktop: Default::default(),
@@ -494,6 +498,15 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_flow_action(|action| {
         with_app(|app, ui| flow::action(app, ui, &action));
+    });
+    ui.on_np_show(|| {
+        with_app(video_view::show);
+    });
+    ui.on_np_close(|| {
+        with_app(video_view::close);
+    });
+    ui.on_np_toggle_video(|| {
+        with_app(video_view::toggle_video);
     });
     ui.on_lt_show(|| {
         with_app(together_view::open);
@@ -1281,6 +1294,7 @@ fn now_changed(app: &mut App, ui: &AppWindow, song: &Song) {
     lyrics_view::song_changed(app, ui);
     comments_view::song_changed(app, ui);
     flow::song_changed(app, ui);
+    video_view::song_changed(app, ui);
 }
 
 fn update_controls(app: &App, ui: &AppWindow) {
@@ -1522,6 +1536,7 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     ui.global::<Player>().set_playing(playing);
     ui.set_loading(status.state == PlaybackState::Loading);
     together_view::tick(app, &status);
+    video_view::tick(app, &status);
     desktop::sync(app, ui);
     sound::tick(app, ui);
     // A restored song shows its saved spot until it is played.

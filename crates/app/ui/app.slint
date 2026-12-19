@@ -11,6 +11,7 @@ import { FlowPage } from "flow.slint";
 import { SpotifyPanel, SpotifyItem } from "spotify.slint";
 import { EchoFindDialog } from "echofind.slint";
 import { TogetherDialog, TogetherPerson, TogetherChat } from "together.slint";
+import { NowPlayingView } from "nowplaying.slint";
 import { AiDialog } from "ai.slint";
 export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
@@ -169,6 +170,7 @@ component PlayerBar inherits Rectangle {
     callback toggle-queue;
     callback toggle-lyrics;
     callback toggle-comments;
+    callback expand;
     height: 88px;
     background: Theme.surface;
     Rectangle {
@@ -191,6 +193,14 @@ component PlayerBar inherits Rectangle {
                 height: 56px;
                 url: root.song.art-url;
                 border-radius: 8px;
+                TouchArea {
+                    mouse-cursor: root.has-song ? pointer : default;
+                    clicked => {
+                        if root.has-song {
+                            root.expand();
+                        }
+                    }
+                }
             }
             VerticalLayout {
                 alignment: center;
@@ -609,6 +619,7 @@ export component AppWindow inherits Window {
     in-out property <float> au-crossfade: 3;
     in property <string> au-equalizer;
     in-out property <bool> au-sponsor;
+    in-out property <bool> au-canvas;
     callback audio-options-changed;
     in-out property <bool> eq-open;
     // Echo Connect
@@ -699,6 +710,19 @@ export component AppWindow inherits Window {
     in-out property <string> ai-error;
     in property <bool> ai-running;
     callback ai-start(int, string, int);
+    // Expanded player with the Canvas and video mode.
+    in-out property <bool> np-open;
+    in property <string> np-art;
+    in property <bool> np-video-mode;
+    in property <image> np-frame;
+    in property <bool> np-has-frame;
+    in property <image> np-canvas;
+    in property <bool> np-has-canvas;
+    in property <string> np-video-status;
+    in property <bool> np-video-loading;
+    callback np-show;
+    callback np-close;
+    callback np-toggle-video;
     // "Escuchar juntos" window (state 0 out, 1 connecting, 2 in a room).
     in-out property <bool> lt-open;
     in property <string> lt-label: "Escuchar juntos";
@@ -1312,6 +1336,7 @@ export component AppWindow inherits Window {
                             au-crossfade <=> root.au-crossfade;
                             au-equalizer: root.au-equalizer;
                             au-sponsor <=> root.au-sponsor;
+                            au-canvas <=> root.au-canvas;
                             audio-options-changed => { root.audio-options-changed(); }
                             show-equalizer => { root.show-equalizer(); }
                             lb-connected: root.lb-connected;
@@ -1353,6 +1378,22 @@ export component AppWindow inherits Window {
                             system-options-changed => { root.system-options-changed(); }
                             save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
                             clear-translation-key => { root.clear-translation-key(); }
+                        }
+                        if root.np-open: NowPlayingView {
+                            art-url: root.np-art;
+                            title: root.now.title;
+                            subtitle: root.now.subtitle;
+                            liked: root.liked;
+                            video-mode: root.np-video-mode;
+                            frame: root.np-frame;
+                            has-frame: root.np-has-frame;
+                            canvas: root.np-canvas;
+                            has-canvas: root.np-has-canvas;
+                            video-status: root.np-video-status;
+                            video-loading: root.np-video-loading;
+                            close => { root.np-close(); }
+                            toggle-video => { root.np-toggle-video(); }
+                            toggle-like => { root.toggle-like(); }
                         }
                         // Queue drawer
                         if root.queue-open: Rectangle {
@@ -1536,6 +1577,7 @@ export component AppWindow inherits Window {
                 seek(v) => { root.seek(v); }
                 volume-changed(v) => { root.volume-changed(v); }
                 toggle-like => { root.toggle-like(); }
+                expand => { root.np-show(); }
                 toggle-shuffle => { root.toggle-shuffle(); }
                 cycle-repeat => { root.cycle-repeat(); }
                 toggle-queue => {

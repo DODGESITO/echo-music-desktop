@@ -23,6 +23,8 @@ fn hash(operation: &str) -> &'static str {
         "libraryV3" => "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3",
         "fetchPlaylist" => "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763",
         "fetchLibraryTracks" => "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240",
+        "searchDesktop" => "4801118d4a100f756e833d33984436a3899cff359c532f8fd3aaf174b60b3b49",
+        "canvas" => "575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f",
         _ => "",
     }
 }
@@ -178,6 +180,54 @@ impl Spotify {
     }
 
     /// Number of songs in "Tus me gusta".
+    /// Spotify Canvas (the short looping video) of a song: the first search result whose
+    /// artist is one of the song's, so a Canvas never lands on the wrong song.
+    pub fn canvas_for(&self, title: &str, artist: &str) -> Result<Option<String>, Error> {
+        let wanted: Vec<String> = artist
+            .to_lowercase()
+            .split([',', '&'])
+            .flat_map(|a| a.split(" feat").next())
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty())
+            .collect();
+        let found = self.gql(
+            "searchDesktop",
+            json!({
+                "searchTerm": format!("{title} {artist}"), "offset": 0, "limit": 5,
+                "numberOfTopResults": 5, "includeAudiobooks": false,
+                "includeArtistHasConcertsField": false, "includePreReleases": false,
+                "includeLocalConcertsField": false, "includeAuthors": false
+            }),
+        )?;
+        let tracks = found["data"]["searchV2"]["tracksV2"]["items"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|i| parse_track(&i["item"]))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let Some(track) = tracks.into_iter().find(|t| {
+            t.artists.iter().any(|a| {
+                let a = a.to_lowercase();
+                wanted
+                    .iter()
+                    .any(|w| a.contains(w.as_str()) || w.contains(a.as_str()))
+            })
+        }) else {
+            return Ok(None);
+        };
+        let canvas = self.gql(
+            "canvas",
+            json!({ "trackUri": format!("spotify:track:{}", track.id) }),
+        )?;
+        Ok(canvas["data"]["trackUnion"]["canvas"]["url"]
+            .as_str()
+            .filter(|u| !u.is_empty())
+            .map(str::to_string))
+    }
+
     pub fn liked_count(&self) -> Result<u32, Error> {
         let v = self.gql("fetchLibraryTracks", json!({ "offset": 0, "limit": 1 }))?;
         Ok(v["data"]["me"]["library"]["tracks"]["totalCount"]

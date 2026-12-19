@@ -30,6 +30,11 @@ pub struct State {
 }
 
 /// Opens the saved sign-in, if any (no network).
+/// The signed-in Spotify session, for the Canvas.
+pub fn client(app: &App) -> Option<Arc<Spotify>> {
+    app.spotify.client.clone()
+}
+
 pub fn init(app: &mut App) {
     if let Some(account) = store::load_spotify(&app.dir) {
         app.spotify.client = Some(Arc::new(Spotify::new(&account.sp_dc, &account.sp_key)));

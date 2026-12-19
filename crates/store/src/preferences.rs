@@ -72,6 +72,8 @@ pub enum Flag {
     /// Content filters: songs marked explicit, music videos instead of songs.
     HideExplicit,
     HideVideoSongs,
+    /// The animated cover (Canvas) in the expanded player.
+    ShowCanvas,
 }
 
 impl Flag {
@@ -86,6 +88,7 @@ impl Flag {
             Flag::SponsorBlock => "sponsorBlock",
             Flag::HideExplicit => "hideExplicit",
             Flag::HideVideoSongs => "hideVideoSongs",
+            Flag::ShowCanvas => "showCanvas",
         }
     }
 

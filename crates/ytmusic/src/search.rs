@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 /// `params` for the "Songs" filter of the search page.
 const FILTER_SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
+/// `params` for the "Videos" filter.
+const FILTER_VIDEOS: &str = "EgWKAQIQAWoKEAkQChAFEAMQBA==";
 
 impl YtMusic {
     /// Searches songs only (the "Songs" tab of YouTube Music).
@@ -13,6 +15,30 @@ impl YtMusic {
         let response = self.post("search", &WEB_REMIX, body)?;
         Ok(parse_search_songs(&response))
     }
+
+    /// Searches videos (the "Videos" tab). The flag is true for official music videos ("OMV").
+    pub fn search_videos(&self, query: &str) -> Result<Vec<(Song, bool)>, Error> {
+        let body = json!({ "query": query, "params": FILTER_VIDEOS });
+        let response = self.post("search", &WEB_REMIX, body)?;
+        Ok(parse_search_videos(&response))
+    }
+}
+
+pub(crate) fn parse_search_videos(response: &Value) -> Vec<(Song, bool)> {
+    let sections = response["contents"]["tabbedSearchResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"]["contents"]
+        .as_array();
+    sections
+        .into_iter()
+        .flatten()
+        .filter_map(|section| section["musicShelfRenderer"]["contents"].as_array())
+        .flatten()
+        .filter_map(|item| {
+            let row = &item["musicResponsiveListItemRenderer"];
+            let song = parse_list_item(row)?;
+            Some((song, row.to_string().contains("MUSIC_VIDEO_TYPE_OMV")))
+        })
+        .collect()
 }
 
 pub(crate) fn parse_search_songs(response: &Value) -> Vec<Song> {

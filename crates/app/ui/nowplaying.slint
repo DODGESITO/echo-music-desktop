@@ -1,0 +1,137 @@
+// Expanded player (port of the Kotlin ExpandedPlayerModal's left side): the big cover, its
+// animated Canvas, or the music video in video mode. The controls stay in the player bar.
+import { Theme, Icons } from "theme.slint";
+import { Artwork, IconButton, Icon } from "widgets.slint";
+
+export component NowPlayingView inherits Rectangle {
+    in property <string> art-url;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> liked;
+    in property <bool> video-mode;
+    in property <image> frame;
+    in property <bool> has-frame;
+    in property <image> canvas;
+    in property <bool> has-canvas;
+    // "Cargando video 40 %", "Esta canción no tiene video oficial."…
+    in property <string> video-status;
+    in property <bool> video-loading;
+    callback close;
+    callback toggle-video;
+    callback toggle-like;
+
+    background: Theme.background;
+    TouchArea { }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        HorizontalLayout {
+            IconButton {
+                icon: Icons.expand-more;
+                icon-size: 28px;
+                clicked => { root.close(); }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "REPRODUCIENDO";
+                color: Theme.text-secondary;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 2px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Rectangle { width: 36px; }
+        }
+        stage := Rectangle {
+            vertical-stretch: 1;
+            property <length> cover-size: min(self.height, self.width, 460px);
+            property <length> video-width: min(self.width, self.height * 16 / 9, 960px);
+            if root.video-mode && root.has-frame: Rectangle {
+                width: stage.video-width;
+                height: self.width * 9 / 16;
+                border-radius: 16px;
+                clip: true;
+                background: black;
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.frame;
+                    image-fit: contain;
+                }
+            }
+            if !(root.video-mode && root.has-frame): Rectangle {
+                width: stage.cover-size;
+                height: stage.cover-size;
+                border-radius: 20px;
+                clip: true;
+                border-width: 1px;
+                border-color: Theme.border;
+                Artwork {
+                    width: 100%;
+                    height: 100%;
+                    border-radius: 20px;
+                    url: root.art-url;
+                }
+                if root.has-canvas: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.canvas;
+                    image-fit: cover;
+                }
+                if root.video-loading: Rectangle {
+                    background: #0000008c;
+                    Text {
+                        text: root.video-status;
+                        color: white;
+                        font-size: 13px;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+            VerticalLayout {
+                width: min(root.width - 160px, 520px);
+                spacing: 4px;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.subtitle;
+                    color: Theme.text-secondary;
+                    font-size: 14px;
+                    overflow: elide;
+                }
+                if root.video-mode && !root.video-loading && root.video-status != "": Text {
+                    text: root.video-status;
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.video;
+                    icon-size: 24px;
+                    active: root.video-mode;
+                    clicked => { root.toggle-video(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: root.liked ? Icons.favorite : Icons.favorite-border;
+                    icon-size: 24px;
+                    active: root.liked;
+                    clicked => { root.toggle-like(); }
+                }
+            }
+        }
+    }
+}

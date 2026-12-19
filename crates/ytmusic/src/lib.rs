@@ -18,4 +18,4 @@ pub use comments::{Comment, CommentPage};
 pub use error::{Error, is_temporary_status};
 pub use models::{Item, ItemKind, SHOW_PREFIX, Shelf, Song, resize_thumbnail};
 pub use pages::Page;
-pub use stream::{AudioStream, RETRY_DELAYS, media_headers};
+pub use stream::{AudioStream, RETRY_DELAYS, VideoStream, media_headers};

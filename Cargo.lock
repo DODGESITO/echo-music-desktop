@@ -1400,6 +1400,7 @@ dependencies = [
  "together",
  "tungstenite",
  "ureq",
+ "video",
  "walkdir",
  "windows",
  "windows-sys 0.61.2",
@@ -6124,6 +6125,19 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "video"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "base64",
+ "image",
+ "log",
+ "serde_json",
+ "ureq",
+ "windows",
+ "ytmusic",
+]
 
 [[package]]
 name = "vtable"

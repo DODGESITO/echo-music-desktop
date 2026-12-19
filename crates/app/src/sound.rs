@@ -64,6 +64,7 @@ pub fn init(app: &mut App, ui: &AppWindow) {
     ui.set_au_speed(app.prefs.playback_speed());
     ui.set_au_crossfade(app.prefs.crossfade_seconds() as f32);
     ui.set_au_sponsor(app.prefs.flag(Flag::SponsorBlock));
+    ui.set_au_canvas(app.prefs.flag(Flag::ShowCanvas));
     let names: Vec<SharedString> = EQ_PRESETS.iter().map(|(n, _)| (*n).into()).collect();
     ui.set_eq_presets(ModelRc::new(VecModel::from(names)));
 }
@@ -72,6 +73,7 @@ pub fn init(app: &mut App, ui: &AppWindow) {
 pub fn options_changed(app: &mut App, ui: &AppWindow) {
     app.prefs.set_normalize_audio(ui.get_au_normalize());
     app.prefs.set_flag(Flag::SponsorBlock, ui.get_au_sponsor());
+    app.prefs.set_flag(Flag::ShowCanvas, ui.get_au_canvas());
     let level = ui.get_au_loudness().clamp(0, 3) as usize;
     app.prefs.set_loudness_preset(LOUDNESS[level].0);
     app.prefs.set_playback_speed(ui.get_au_speed());
