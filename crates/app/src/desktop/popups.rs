@@ -94,7 +94,7 @@ fn hwnd_of(window: &slint::Window) -> Option<isize> {
 // ---------------------------------------------------------------- island
 
 /// Creates or drops the island after the setting changed (and at start).
-pub fn update_island_setting(app: &mut App, ui: &AppWindow) {
+pub fn update_island_setting(app: &mut App, _ui: &AppWindow) {
     let wanted = app.prefs.flag(Flag::DynamicIsland);
     match (&app.desktop.popups.island, wanted) {
         (None, true) if !app.desktop.popups.island_creating => {
