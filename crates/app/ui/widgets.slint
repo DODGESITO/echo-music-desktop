@@ -236,18 +236,20 @@ export component SearchField inherits Rectangle {
         input.focus();
         input.select-all();
     }
-    height: 44px;
-    border-radius: 12px;
-    background: Theme.surface-elevated;
+    // The big Explorar field of the Kotlin app.
+    in property <bool> large;
+    height: root.large ? 56px : 44px;
+    border-radius: root.large ? 14px : 12px;
+    background: root.large ? Theme.surface : Theme.surface-elevated;
     border-width: 1px;
     border-color: input.has-focus ? Theme.accent.with-alpha(0.7) : Theme.border;
     HorizontalLayout {
-        padding-left: 14px;
+        padding-left: root.large ? 18px : 14px;
         padding-right: 14px;
-        spacing: 10px;
+        spacing: root.large ? 16px : 10px;
         VerticalLayout {
             alignment: center;
-            Icon { d: Icons.search; size: 18px; tint: Theme.text-muted; }
+            Icon { d: Icons.search; size: root.large ? 22px : 18px; tint: root.large ? Theme.accent : Theme.text-muted; }
         }
         Rectangle {
             horizontal-stretch: 1;
@@ -257,14 +259,14 @@ export component SearchField inherits Rectangle {
                 height: 100%;
                 text: root.placeholder;
                 color: Theme.text-muted;
-                font-size: 14px;
+                font-size: root.large ? 15px : 14px;
                 vertical-alignment: center;
             }
             input := TextInput {
                 width: 100%;
                 height: 100%;
                 color: Theme.text;
-                font-size: 14px;
+                font-size: root.large ? 15px : 14px;
                 vertical-alignment: center;
                 single-line: true;
                 selection-background-color: Theme.accent.with-alpha(0.4);
@@ -336,22 +338,31 @@ export component NavItem inherits Rectangle {
 }
 
 // Tab chip, as in Biblioteca.
+// Kotlin-style tab chip: dark with a thin border, accent border when selected.
 export component Chip inherits Rectangle {
     in property <string> text;
+    in property <string> icon;
     in property <bool> selected;
     callback clicked;
-    height: 34px;
-    border-radius: 17px;
-    background: root.selected ? Theme.text : touch.has-hover ? #ffffff1f : #ffffff12;
-    animate background { duration: 140ms; easing: ease-out; }
+    height: 36px;
+    border-radius: 12px;
+    background: root.selected ? Theme.surface-elevated : touch.has-hover ? Theme.surface-elevated : Theme.surface;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent.with-alpha(0.5) : Theme.border;
+    animate background, border-color { duration: 140ms; easing: ease-out; }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
+        spacing: 8px;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 16px; tint: root.selected ? Theme.accent : Theme.text-secondary; }
+        }
         Text {
             text: root.text;
-            color: root.selected ? #000000 : Theme.text;
+            color: root.selected ? Theme.text : Theme.text-secondary;
             font-size: 13px;
-            font-weight: 600;
+            font-weight: root.selected ? 700 : 600;
             vertical-alignment: center;
         }
     }

@@ -587,6 +587,309 @@ component PageTitle inherits Text {
 }
 
 // Scrolling column of shelves (Inicio, Explorar, categories).
+// One of the three cards under the greeting (Kotlin's DiscoverCard).
+component DiscoverCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    callback clicked;
+    height: 74px;
+    border-radius: 16px;
+    background: touch.has-hover ? Theme.surface-elevated : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    animate background { duration: 140ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: Theme.accent.with-alpha(0.15);
+                Icon {
+                    d: root.icon;
+                    size: 22px;
+                    tint: Theme.accent;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                wrap: word-wrap;
+                overflow: elide;
+                height: 32px;
+            }
+        }
+    }
+}
+
+// A card of "Escuchado recientemente".
+component RecentCard inherits Rectangle {
+    in property <SongRow> song;
+    callback clicked;
+    width: 130px;
+    height: 172px;
+    border-radius: 14px;
+    background: touch.has-hover ? Theme.surface-elevated : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    animate background { duration: 140ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 0px;
+        Artwork {
+            width: 110px;
+            height: 110px;
+            border-radius: 10px;
+            url: root.song.art-url;
+        }
+        Rectangle { height: 8px; }
+        Text {
+            text: root.song.title;
+            color: Theme.text;
+            font-size: 12px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            text: root.song.subtitle != "" ? root.song.subtitle : "Artista";
+            color: Theme.text-secondary;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+}
+
+// Home (port of the Kotlin HomeScreen): greeting, Music Flow and the AI playlists, what you
+// played last and the YouTube Music shelves.
+component HomePage inherits ScrollView {
+    in property <string> greeting;
+    in property <[SongRow]> recent;
+    in property <[ShelfData]> shelves;
+    in property <bool> loading;
+    in property <string> message;
+    callback open-card(CardData);
+    callback play(string, int);
+    callback flow;
+    callback taste;
+    callback ai-create;
+    callback retry;
+    VerticalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 20px;
+        padding-bottom: 40px;
+        spacing: 24px;
+        Text {
+            text: root.greeting;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 900;
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            DiscoverCard {
+                horizontal-stretch: 1;
+                icon: Icons.waves;
+                title: "Music Flow";
+                subtitle: "Desliza para descubrir: radios hechas con lo que escuchas";
+                clicked => { root.flow(); }
+            }
+            DiscoverCard {
+                horizontal-stretch: 1;
+                icon: Icons.auto-awesome;
+                title: "De tus gustos";
+                subtitle: "La IA arma una playlist con lo que más escuchas";
+                clicked => { root.taste(); }
+            }
+            DiscoverCard {
+                horizontal-stretch: 1;
+                icon: Icons.edit;
+                title: "Crear con IA";
+                subtitle: "Describe un momento o un estilo y la IA elige";
+                clicked => { root.ai-create(); }
+            }
+        }
+        if root.recent.length > 0: VerticalLayout {
+            spacing: 12px;
+            Text {
+                text: "Escuchado recientemente";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            Flickable {
+                height: 172px;
+                viewport-width: recent-row.preferred-width;
+                recent-row := HorizontalLayout {
+                    spacing: 14px;
+                    for song[i] in root.recent: RecentCard {
+                        song: song;
+                        clicked => { root.play("recent", i); }
+                    }
+                }
+            }
+        }
+        for shelf[i] in root.shelves: ShelfView {
+            shelf: shelf;
+            key: "home/" + i;
+            open-card(card) => { root.open-card(card); }
+            play(key, index) => { root.play(key, index); }
+        }
+        if root.shelves.length == 0: Status {
+            height: 200px;
+            loading: root.loading;
+            message: root.message;
+            retry => { root.retry(); }
+        }
+    }
+}
+
+// A tab of Biblioteca (Kotlin's library sub-tab pill: icon, name and count).
+component LibraryTab inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <int> count;
+    in property <bool> selected;
+    callback clicked;
+    height: 34px;
+    width: row.preferred-width;
+    border-radius: 17px;
+    background: root.selected ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.surface-elevated : Theme.surface;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent.with-alpha(0.6) : Theme.border;
+    animate background, border-color { duration: 140ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    row := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 7px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 15px; tint: root.selected ? Theme.accent : Theme.text-muted; }
+        }
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-size: 13px;
+            font-weight: root.selected ? 700 : 500;
+            vertical-alignment: center;
+        }
+        if root.count > 0: Text {
+            text: root.count;
+            color: Theme.text-muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Kotlin's LibraryAction: a small rounded button, accent when primary.
+component LibraryAction inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> dropdown;
+    callback clicked(length, length);
+    height: 34px;
+    width: row.preferred-width;
+    border-radius: 10px;
+    background: root.primary ? (touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent) : touch.has-hover ? Theme.border : Theme.surface-elevated;
+    border-width: 1px;
+    border-color: root.primary ? Theme.accent : Theme.border;
+    animate background { duration: 140ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.absolute-position.x, root.absolute-position.y + root.height + 4px); }
+    }
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: root.dropdown ? 8px : 12px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 16px; tint: root.primary ? white : Theme.text-secondary; }
+        }
+        Text {
+            text: root.text;
+            color: white;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        if root.dropdown: VerticalLayout {
+            alignment: center;
+            Icon { d: Icons.arrow-drop-down; size: 16px; tint: white; }
+        }
+    }
+}
+
+// A playlist of Biblioteca as a big card (Kotlin's grid, 220 px minimum per column).
+component PlaylistCard inherits Rectangle {
+    in property <SongRow> playlist;
+    callback clicked;
+    border-radius: 14px;
+    background: touch.has-hover ? Theme.surface-elevated : transparent;
+    animate background { duration: 140ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 4px;
+        Artwork {
+            width: root.width - 20px;
+            height: self.width;
+            border-radius: 12px;
+            url: root.playlist.art-url;
+            placeholder: Icons.queue;
+        }
+        Rectangle { height: 8px; }
+        Text {
+            text: root.playlist.title;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            text: root.playlist.subtitle;
+            color: Theme.text-secondary;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+}
+
 component ShelvesPage inherits ScrollView {
     in property <string> title;
     in property <[ShelfData]> shelves;
@@ -594,8 +897,10 @@ component ShelvesPage inherits ScrollView {
     callback open-card(CardData);
     callback play(string, int);
     VerticalLayout {
-        padding: 20px;
-        padding-top: 8px;
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 20px;
+        padding-bottom: 40px;
         spacing: 28px;
         if root.title != "": PageTitle { text: root.title; }
         for shelf[i] in root.shelves: ShelfView {
@@ -699,6 +1004,9 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     in-out property <Page> page: Page.home;
+    // Home: "Buenos días"… and the last songs played.
+    in property <string> greeting: "Hola";
+    in property <[SongRow]> recent;
     // Entrance animations: each counter goes up when something appears, and its animated copy
     // trails behind for a moment; the difference (1 → 0) moves and fades the new content in.
     property <int> page-ticks;
@@ -896,6 +1204,9 @@ export component AppWindow inherits Window {
     in property <[string]> picker-names;
     callback picker-pick(int);
     callback picker-create(string);
+    // Biblioteca: counts of each tab, and its buttons ("new" opens the Nueva menu).
+    in property <[int]> library-counts: [0, 0, 0, 0, 0, 0];
+    callback library-action(string, length, length);
 
     // Lyrics drawer
     in-out property <bool> lyrics-open;
@@ -1102,6 +1413,9 @@ export component AppWindow inherits Window {
         key-pressed(event) => {
             if (event.modifiers.control) {
                 if (event.text == "f" || event.text == "F") {
+                    if (root.page != Page.explore && root.page != Page.search) {
+                        root.page = Page.explore;
+                    }
                     search-field.focus-input();
                     return accept;
                 }
@@ -1207,23 +1521,28 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    // Top bar
-                    HorizontalLayout {
-                        padding: 20px;
-                        padding-bottom: 8px;
-                        spacing: 8px;
-                        if root.can-back: VerticalLayout {
-                            alignment: center;
+                    // Top: the back button on album, artist and playlist pages, and on Explorar
+                    // the big search field with the Descubrir / Resultados tabs (Kotlin layout).
+                    VerticalLayout {
+                        property <bool> explore-top: root.page == Page.explore || root.page == Page.search;
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: self.explore-top || root.page == Page.detail ? 20px : 0px;
+                        spacing: 0px;
+                        if root.page == Page.detail && root.can-back: HorizontalLayout {
+                            alignment: start;
                             IconButton {
                                 icon: Icons.back;
                                 clicked => { root.go-back(); }
                             }
                         }
+                        // Always in the tree (zero height elsewhere) so Ctrl+F can focus it.
                         search-field := SearchField {
-                            horizontal-stretch: 1;
-                            max-width: 560px;
+                            large: true;
+                            visible: parent.explore-top;
+                            height: parent.explore-top ? 56px : 0px;
                             text <=> root.query;
-                            placeholder: "Busca canciones, artistas o álbumes";
+                            placeholder: "Buscar canciones, artistas o álbumes...";
                             accepted(text) => {
                                 root.page = Page.search;
                                 root.search(text);
@@ -1231,9 +1550,21 @@ export component AppWindow inherits Window {
                                 keys.focus();
                             }
                         }
-                        // Lets the window grow past the search field's maximum width.
-                        Rectangle {
-                            horizontal-stretch: 1;
+                        if self.explore-top: HorizontalLayout {
+                            padding-top: 16px;
+                            padding-bottom: 4px;
+                            spacing: 8px;
+                            alignment: start;
+                            Chip {
+                                text: "Descubrir";
+                                selected: root.page == Page.explore;
+                                clicked => { root.page = Page.explore; }
+                            }
+                            Chip {
+                                text: "Resultados";
+                                selected: root.page == Page.search;
+                                clicked => { root.page = Page.search; }
+                            }
                         }
                     }
                     // Content
@@ -1243,14 +1574,14 @@ export component AppWindow inherits Window {
                         y: root.page-in * 16px;
                         opacity: 1 - root.page-in;
                         if root.page == Page.search: VerticalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            padding-top: 12px;
                             spacing: 8px;
-                            Text {
-                                text: root.results-title;
-                                color: Theme.text;
-                                font-size: 22px;
-                                font-weight: 700;
+                            if !root.searching && root.search-message == "" && root.results.length == 0: Text {
+                                text: "Busca algo para ver los resultados aquí.";
+                                color: Theme.text-muted;
+                                font-size: 14px;
                             }
                             if root.searching || root.search-message != "": Text {
                                 text: root.searching ? "Buscando…" : root.search-message;
@@ -1285,20 +1616,21 @@ export component AppWindow inherits Window {
                             step(d) => { root.flow-step(d); }
                             action(a) => { root.flow-action(a); }
                         }
-                        if root.page == Page.home && root.home.length > 0: ShelvesPage {
-                            title: "Inicio";
+                        if root.page == Page.home: HomePage {
+                            greeting: root.greeting;
+                            recent: root.recent;
                             shelves: root.home;
-                            prefix: "home";
-                            open-card(card) => { root.open-card(card); }
-                            play(key, i) => { root.play-list(key, i); }
-                        }
-                        if root.page == Page.home && root.home.length == 0: Status {
                             loading: root.home-loading;
                             message: root.home-message;
+                            open-card(card) => { root.open-card(card); }
+                            play(key, i) => { root.play-list(key, i); }
+                            flow => { root.page = Page.flow; }
+                            taste => { root.ai-mode = 1; }
+                            ai-create => { root.ai-mode = 0; }
                             retry => { root.retry(); }
                         }
                         if root.page == Page.explore && root.explore.length > 0: ShelvesPage {
-                            title: "Explorar";
+                            title: "";
                             shelves: root.explore;
                             prefix: "explore";
                             open-card(card) => { root.open-card(card); }
@@ -1385,43 +1717,54 @@ export component AppWindow inherits Window {
                             }
                         }
                         if root.page == Page.library: VerticalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
-                            padding-top: 8px;
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            padding-top: 20px;
                             spacing: 14px;
-                            PageTitle { text: "Biblioteca"; }
-                            HorizontalLayout {
-                                spacing: 8px;
+                            // Tabs across the whole width (they scroll sideways on narrow windows).
+                            Flickable {
+                                height: 34px;
+                                vertical-stretch: 0;
+                                viewport-width: tabs.preferred-width;
+                                tabs := HorizontalLayout {
+                                    spacing: 8px;
+                                    for tab[t] in [
+                                        { icon: Icons.favorite, text: "Favoritos" },
+                                        { icon: Icons.history, text: "Historial" },
+                                        { icon: Icons.queue, text: "Playlists" },
+                                        { icon: Icons.download-done, text: "Descargas" },
+                                        { icon: Icons.computer, text: "En este PC" },
+                                        { icon: Icons.library-music, text: "Spotify" },
+                                    ]: LibraryTab {
+                                        icon: tab.icon;
+                                        text: tab.text;
+                                        count: root.library-counts[t];
+                                        selected: root.library-tab == t;
+                                        clicked => { root.library-tab = t; root.library-tab-changed(t); }
+                                    }
+                                }
+                            }
+                            if root.library-tab == 2: HorizontalLayout {
                                 alignment: start;
-                                Chip {
-                                    text: "Favoritos";
-                                    selected: root.library-tab == 0;
-                                    clicked => { root.library-tab = 0; root.library-tab-changed(0); }
+                                vertical-stretch: 0;
+                                spacing: 10px;
+                                LibraryAction {
+                                    icon: Icons.add;
+                                    text: "Nueva";
+                                    primary: true;
+                                    dropdown: true;
+                                    clicked(x, y) => { root.library-action("new", x, y); }
                                 }
-                                Chip {
-                                    text: "Historial";
-                                    selected: root.library-tab == 1;
-                                    clicked => { root.library-tab = 1; root.library-tab-changed(1); }
-                                }
-                                Chip {
-                                    text: "Playlists";
-                                    selected: root.library-tab == 2;
-                                    clicked => { root.library-tab = 2; root.library-tab-changed(2); }
-                                }
-                                Chip {
-                                    text: "Descargas";
-                                    selected: root.library-tab == 3;
-                                    clicked => { root.library-tab = 3; root.library-tab-changed(3); }
-                                }
-                                Chip {
-                                    text: "En tu PC";
-                                    selected: root.library-tab == 4;
-                                    clicked => { root.library-tab = 4; root.library-tab-changed(4); }
-                                }
-                                Chip {
-                                    text: "Spotify";
-                                    selected: root.library-tab == 5;
-                                    clicked => { root.library-tab = 5; root.library-tab-changed(5); }
+                                LibraryAction {
+                                    icon: Icons.sync;
+                                    text: root.account-state == 2 ? (root.syncing ? "Sincronizando…" : "Sincronizar YouTube") : "Conectar YouTube";
+                                    clicked => {
+                                        if (root.account-state == 2) {
+                                            root.sync-now();
+                                        } else {
+                                            root.page = Page.settings;
+                                        }
+                                    }
                                 }
                             }
                             if root.library-tab == 5: SpotifyPanel {
@@ -1451,23 +1794,23 @@ export component AppWindow inherits Window {
                                 alignment: start;
                                 vertical-stretch: 0;
                                 spacing: 10px;
-                                if root.library-songs.length > 0: PillButton {
-                                    text: "Reproducir";
+                                if root.library-songs.length > 0: LibraryAction {
+                                    text: root.library-tab == 3 ? "Reproducir sin conexión" : "Reproducir todo";
                                     icon: Icons.play;
                                     primary: true;
                                     clicked => { root.play-list("library", 0); }
                                 }
-                                if root.library-tab == 4: PillButton {
+                                if root.library-tab == 4: LibraryAction {
                                     text: "Añadir carpeta";
                                     icon: Icons.folder;
                                     clicked => { root.local-add-folder(); }
                                 }
-                                if root.library-tab == 4 && root.local-folders: PillButton {
+                                if root.library-tab == 4 && root.local-folders: LibraryAction {
                                     text: "Buscar de nuevo";
                                     icon: Icons.refresh;
                                     clicked => { root.local-rescan(); }
                                 }
-                                if root.library-tab == 4 && root.local-folders: PillButton {
+                                if root.library-tab == 4 && root.local-folders: LibraryAction {
                                     text: "Quitar carpetas";
                                     icon: Icons.close;
                                     clicked => { root.local-clear-folders(); }
@@ -1494,31 +1837,24 @@ export component AppWindow inherits Window {
                                     menu(x, y) => { root.song-menu("library", i, x, y); }
                                 }
                             }
-                            if root.library-tab == 2: HorizontalLayout {
-                                alignment: start;
-                                spacing: 10px;
-                                PillButton {
-                                    text: "Crear con IA";
-                                    icon: Icons.waves;
-                                    primary: true;
-                                    clicked => { root.ai-mode = 0; }
-                                }
-                                PillButton {
-                                    text: "De tus gustos";
-                                    icon: Icons.favorite;
-                                    clicked => { root.ai-mode = 1; }
-                                }
-                            }
-                            if root.library-tab == 2 && root.library-playlists.length == 0: Text {
-                                text: "No tienes playlists guardadas.";
-                                color: Theme.text-secondary;
-                            }
-                            if root.library-tab == 2: ListView {
+                            if root.library-tab == 2 && root.library-playlists.length == 0: EmptyState {
                                 vertical-stretch: 1;
-                                for playlist[i] in root.library-playlists: SongItem {
-                                    song: playlist;
-                                    show-number: false;
-                                    has-menu: false;
+                                icon: Icons.queue;
+                                title: "No tienes listas de reproducción todavía";
+                                text: "Importa playlists públicas de Spotify o conecta tu cuenta de YouTube Music para sincronizarlas.";
+                            }
+                            if root.library-tab == 2 && root.library-playlists.length > 0: Flickable {
+                                vertical-stretch: 1;
+                                property <int> columns: max(1, floor((self.width + 16px) / 236px));
+                                property <length> cell: (self.width - (self.columns - 1) * 16px) / self.columns;
+                                property <length> cell-height: self.cell + 62px;
+                                viewport-height: ceil(root.library-playlists.length / self.columns) * (self.cell-height + 16px);
+                                for playlist[i] in root.library-playlists: PlaylistCard {
+                                    x: mod(i, parent.columns) * (parent.cell + 16px);
+                                    y: floor(i / parent.columns) * (parent.cell-height + 16px);
+                                    width: parent.cell;
+                                    height: parent.cell-height;
+                                    playlist: playlist;
                                     clicked => { root.open-playlist(i); }
                                 }
                             }
@@ -1977,12 +2313,12 @@ export component AppWindow inherits Window {
                 padding: 18px;
                 spacing: 10px;
                 Text {
-                    text: "Añadir a una playlist";
+                    text: root.picker-song == "" ? "Nueva playlist" : "Añadir a una playlist";
                     color: Theme.text;
                     font-size: 17px;
                     font-weight: 700;
                 }
-                Text {
+                if root.picker-song != "": Text {
                     text: root.picker-song;
                     color: Theme.text-secondary;
                     font-size: 12px;
@@ -2031,7 +2367,7 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if root.picker-names.length == 0: Text {
+                if root.picker-song != "" && root.picker-names.length == 0: Text {
                     text: "Aún no tienes playlists que se puedan editar. Crea una arriba.";
                     color: Theme.text-secondary;
                     font-size: 13px;

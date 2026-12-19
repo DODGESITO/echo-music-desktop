@@ -116,6 +116,22 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
         return;
     }
     match action {
+        "lib-new-empty" => {
+            app.menu = None;
+            ui.set_picker_song(SharedString::new());
+            ui.set_picker_names(ModelRc::default());
+            ui.set_picker_open(true);
+            return;
+        }
+        "lib-ai" | "lib-taste" => {
+            ui.set_ai_mode(if action == "lib-ai" { 0 } else { 1 });
+            return;
+        }
+        "lib-spotify" => {
+            ui.set_library_tab(5);
+            show_library(app, ui);
+            return;
+        }
         "eq" => {
             app.menu = None;
             crate::sound::show_equalizer(app, ui);
@@ -338,9 +354,8 @@ pub fn create(app: &mut App, ui: &AppWindow, title: &str) {
     if title.trim().is_empty() {
         return;
     }
-    let Some(target) = app.menu.take() else {
-        return;
-    };
+    // No song: "Playlist vacía" from Biblioteca.
+    let target = app.menu.take();
     let author = app
         .account
         .as_ref()
@@ -355,6 +370,11 @@ pub fn create(app: &mut App, ui: &AppWindow, title: &str) {
     match store.create(title, &author) {
         Ok(id) => {
             ui.set_picker_open(false);
+            let Some(target) = target else {
+                show_toast(ui, format!("Playlist \"{}\" creada.", title.trim()));
+                show_library(app, ui);
+                return;
+            };
             let song = target.song;
             if store.add_song(&id, song_to_saved(&song)).is_err() {
                 show_toast(ui, "No se pudo guardar el cambio.".into());
@@ -429,4 +449,32 @@ pub fn now_action(app: &mut App, ui: &AppWindow, action: &str, x: f32, y: f32) {
         return;
     }
     self::action(app, ui, action);
+}
+
+/// The "Nueva" menu of Biblioteca's playlists (Kotlin's new playlist dropdown).
+pub fn library_action(_app: &mut App, ui: &AppWindow, action: &str, x: f32, y: f32) {
+    if action != "new" {
+        return;
+    }
+    let icons = ui.global::<Icons>();
+    let entry = |label: &str, icon: SharedString, action: &str| MenuEntry {
+        label: label.into(),
+        icon,
+        action: action.into(),
+    };
+    let items = vec![
+        entry("Playlist vacía", icons.get_add(), "lib-new-empty"),
+        entry("Crear con IA", icons.get_auto_awesome(), "lib-ai"),
+        entry("De tus gustos (IA)", icons.get_auto_awesome(), "lib-taste"),
+        entry(
+            "Importar enlace de Spotify",
+            icons.get_download(),
+            "lib-spotify",
+        ),
+    ];
+    ui.set_menu_title("Nueva".into());
+    ui.set_menu_items(ModelRc::new(VecModel::from(items)));
+    ui.set_menu_x(x);
+    ui.set_menu_y(y);
+    ui.set_menu_open(true);
 }

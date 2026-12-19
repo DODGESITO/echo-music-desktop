@@ -322,9 +322,40 @@ fn main() {
             together_view::join(app, ui, &code);
         }
         lyrics_view::init(app, ui);
+        show_home_top(app, ui);
         load_home(app, ui);
     });
     let _status_timer = start_status_timer(&ui);
+    // Test hook: ECHO_MUSIC_SNAPSHOT=<file.png> saves what the window shows after
+    // ECHO_MUSIC_SNAPSHOT_DELAY seconds (12 by default) and quits. Works without a screen.
+    // ECHO_MUSIC_SIZE=<width>x<height> sets the window size first (logical pixels).
+    if let Some((w, h)) = std::env::var("ECHO_MUSIC_SIZE")
+        .ok()
+        .and_then(|s| s.split_once('x').map(|(w, h)| (w.parse(), h.parse())))
+        .and_then(|(w, h)| Some((w.ok()?, h.ok()?)))
+    {
+        ui.window().set_size(slint::LogicalSize::new(w, h));
+    }
+    let _snapshot_timer = std::env::var_os("ECHO_MUSIC_SNAPSHOT").map(|path| {
+        let delay = std::env::var("ECHO_MUSIC_SNAPSHOT_DELAY")
+            .ok()
+            .and_then(|d| d.parse().ok())
+            .unwrap_or(12);
+        let weak = ui.as_weak();
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_secs(delay),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    save_snapshot(&ui, std::path::Path::new(&path));
+                }
+                let _ = slint::quit_event_loop();
+                std::process::exit(0);
+            },
+        );
+        timer
+    });
     let _session_timer = start_session_timer();
     // Test hook: ECHO_MUSIC_DEMO="query" searches and plays the first result on start.
     if let Ok(query) = std::env::var("ECHO_MUSIC_DEMO") {
@@ -395,6 +426,9 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_shortcut(|name| {
         with_app(|app, ui| desktop::shortcut(app, ui, &name));
+    });
+    ui.on_library_action(|action, x, y| {
+        with_app(|app, ui| menu::library_action(app, ui, &action, x, y));
     });
     ui.on_now_action(|action, x, y| {
         with_app(|app, ui| menu::now_action(app, ui, &action, x, y));
@@ -828,7 +862,29 @@ fn page_shown(app: &mut App, ui: &AppWindow, page: Page) {
     }
 }
 
+/// The greeting and "Escuchado recientemente" of Home.
+fn show_home_top(app: &mut App, ui: &AppWindow) {
+    ui.set_greeting(
+        match desktop::native::hour() {
+            5..=11 => "Buenos días",
+            12..=18 => "Buenas tardes",
+            _ => "Buenas noches",
+        }
+        .into(),
+    );
+    let recent: Vec<Song> = app
+        .library
+        .as_ref()
+        .map(|l| l.history().iter().take(8).map(saved_to_song).collect())
+        .unwrap_or_default();
+    ui.set_recent(rows(&recent));
+    app.lists.insert("recent".into(), recent);
+}
+
 fn refresh_page(app: &mut App, ui: &AppWindow, page: Page) {
+    if page == Page::Home {
+        show_home_top(app, ui);
+    }
     match page {
         Page::Home if !app.home_loaded => load_home(app, ui),
         Page::Explore if !app.explore_loaded => load_explore(app, ui),
@@ -1103,6 +1159,23 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
 
 fn show_library(app: &mut App, ui: &AppWindow) {
     let tab = ui.get_library_tab();
+    // The numbers next to each tab, like the Kotlin library.
+    let (favorites, history) = app
+        .library
+        .as_ref()
+        .map_or((0, 0), |l| (l.favorites().len(), l.history().len()));
+    let playlists = app.playlists.as_ref().map_or(0, |p| p.list().len());
+    let counts = [
+        favorites,
+        history,
+        playlists,
+        offline::downloaded_songs(app).len(),
+        offline::local_songs(app).len(),
+        0,
+    ];
+    ui.set_library_counts(ModelRc::new(VecModel::from(
+        counts.map(|n| n as i32).to_vec(),
+    )));
     if tab == 5 {
         spotify_view::show(app, ui);
         return;
@@ -1221,6 +1294,9 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
     }
     if ui.get_page() == Page::Library && ui.get_library_tab() == 1 {
         show_library(app, ui);
+    }
+    if ui.get_page() == Page::Home {
+        show_home_top(app, ui);
     }
     save_session_at(app, resume.unwrap_or_default());
     maybe_extend_radio(app);
@@ -1696,7 +1772,9 @@ fn shelves(app: &mut App, prefix: &str, list: &[Shelf]) -> ModelRc<ShelfData> {
         if items.is_empty() {
             continue;
         }
-        if shelf.is_song_list() {
+        // Like the Kotlin app, Inicio and Explorar show every shelf as cards; artist pages
+        // keep their songs as a list.
+        if shelf.is_song_list() && !filter {
             let songs: Vec<Song> = items.iter().filter_map(|it| it.song.clone()).collect();
             let columns: Vec<SongColumn> = songs
                 .chunks(SHELF_COLUMN_ROWS)
@@ -1888,6 +1966,21 @@ fn format_time(d: Duration) -> String {
         format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
     } else {
         format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Saves the window's pixels to a PNG (the ECHO_MUSIC_SNAPSHOT test hook).
+fn save_snapshot(ui: &AppWindow, path: &std::path::Path) {
+    let Ok(shot) = ui.window().take_snapshot() else {
+        log::warn!("snapshot failed");
+        return;
+    };
+    let (width, height) = (shot.width(), shot.height());
+    let bytes: Vec<u8> = shot.as_bytes().to_vec();
+    if let Some(image) = image::RgbaImage::from_raw(width, height, bytes)
+        && let Err(e) = image.save(path)
+    {
+        log::warn!("snapshot: {e}");
     }
 }
 

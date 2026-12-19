@@ -172,6 +172,16 @@ pub fn notch_points(w: f32, h: f32, s: f32, r: f32) -> Vec<(f32, f32)> {
 }
 
 /// "vie 18 dic 2026", local date in Spanish (the island's open card).
+/// Hour of the day on this PC (0-23).
+pub fn hour() -> u16 {
+    // SAFETY: `now` is the SYSTEMTIME the call fills.
+    unsafe {
+        let mut now = std::mem::zeroed::<SYSTEMTIME>();
+        GetLocalTime(&mut now);
+        now.wHour
+    }
+}
+
 pub fn date() -> String {
     const DAYS: [&str; 7] = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
     const MONTHS: [&str; 12] = [
