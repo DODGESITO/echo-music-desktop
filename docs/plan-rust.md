@@ -33,7 +33,7 @@ Un *workspace* de Cargo (varias librerías dentro de un mismo proyecto), con hil
 | `winsys` | Bandeja, panel multimedia de Windows (SMTC), teclas multimedia, instancia única, inicio con Windows, botones de la barra de tareas | `tray-icon`, `souvlaki`/`windows`, `global-hotkey` |
 | `connect` | Echo Connect con el celular, con la misma seguridad que en la 1.3.6 | `mdns-sd`, `tiny_http` |
 | `updater` | Actualización automática por MSI con comprobación SHA-256 (la lógica ya corregida en la 1.3.5), y guarda el instalador para que Windows pueda reparar | `ureq`, `sha2` |
-| video (opcional) | Canvas y modo video | `libmpv2` (se carga solo si se usa) |
+| video | Canvas y modo video | Media Foundation de Windows (sin librerías extra) |
 
 ## Fases
 
@@ -74,7 +74,7 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 ### Fase 6: Funciones avanzadas (6–8 sesiones)
 - Echo Connect, Escuchar juntos, Spotify (biblioteca, importar, Canvas) y Echo Find (reconocer canciones).
 - Music Flow y playlists con IA, comentarios y podcasts.
-- Canvas y modo video con mpv.
+- Canvas y modo video (con el decodificador de Windows en lugar de mpv).
 
 ### Fase 7: Lanzamiento (2 sesiones)
 - Instalador MSI con el mismo identificador de actualización, para que las 1.3.x se actualicen solas.
@@ -88,7 +88,7 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 | Riesgo | Qué hacemos |
 |---|---|
 | YouTube cambia su API | Mantener el cliente propio, igual que hoy, más `yt-dlp` de respaldo |
-| Slint no trae video | Dejar el video para la Fase 6 con mpv; si no convence, Canvas como imagen fija |
+| Slint no trae video | Resuelto en la Fase 6: Windows decodifica y Slint dibuja cada cuadro |
 | Spotify y Echo Find son grandes de portar | Van al final; la app es útil sin ellos desde la Fase 3 |
 | Que la versión Rust lea mal los datos actuales | Pruebas con copias de tus archivos reales, y la versión Rust nunca borra campos que no conoce |
 | Dos versiones en paralelo durante meses | `main` solo recibe arreglos; las funciones nuevas van directo a Rust |
@@ -193,6 +193,12 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
   - La canción, la pausa, la reproducción y los saltos del anfitrión llegan a los oyentes. Ellos se corrigen solo si se desfasan más de 1,5 a 2,5 segundos, como en Kotlin.
   - Tiene la lista de participantes, el chat, "Resincronizar" y reconexión si se corta (hasta 5 intentos).
   - Probado contra el servidor real con dos clientes de prueba.
+- Reproductor grande (clic en la portada de la barra de abajo):
+  - Muestra la portada en grande, con el botón de video y "Me gusta".
+  - Los videos los decodifica Windows (Media Foundation), así que no hace falta mpv ni otra descarga de 100 MB.
+  - Modo video: busca el video oficial con las mismas reglas que Kotlin, lo baja en 480p y lo sigue al segundo de la canción, también al saltar o pausar. Los videos de YouTube vienen en DASH y se convierten a MP4 normal (sin volver a codificar) para poder saltar. Se guardan los últimos 6.
+  - Canvas: la portada animada de Spotify (con tu cuenta) o de Apple Music, en bucle sobre la portada. Se puede apagar en Ajustes → "Portada animada (Canvas)". Se guardan unos 150 MB en `canvas_cache`.
+  - Solo se decodifica mientras el reproductor grande está abierto. Tidal todavía no está como fuente de Canvas.
 
 ## Qué necesitaba aprobación (aprobado)
 
