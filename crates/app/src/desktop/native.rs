@@ -10,7 +10,7 @@ use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetSystemMetrics,
+    GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
     GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SM_CXSCREEN, SPI_GETWORKAREA,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, WM_NCACTIVATE, WM_NCCALCSIZE,
@@ -22,6 +22,13 @@ thread_local! {
     /// Set while the mini player or island is created, so the window hook makes it a quiet
     /// popup (no focus stealing, no taskbar button).
     static CREATING_POPUP: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Where the mouse pointer is, in screen pixels.
+pub fn cursor() -> Option<(i32, i32)> {
+    let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: GetCursorPos only writes the POINT it is given.
+    (unsafe { GetCursorPos(&mut p) } != 0).then_some((p.x, p.y))
 }
 
 /// Creates a popup window with `make` (see [`adjust_attributes`]).

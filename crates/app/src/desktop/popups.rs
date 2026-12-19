@@ -30,6 +30,8 @@ const HOLD_AFTER_CLICK: Duration = Duration::from_millis(1800);
 /// Length of the size animation and frame interval.
 const ANIM_TIME: Duration = Duration::from_millis(340);
 const FRAME: Duration = Duration::from_millis(15);
+/// How often the pointer is checked against the island.
+const HOVER_POLL: Duration = Duration::from_millis(50);
 const PAGES: i32 = 3;
 /// Status ticks (200 ms) between full-screen checks.
 const FULLSCREEN_EVERY: u32 = 5;
@@ -49,6 +51,8 @@ pub struct Popups {
     anim: Option<(Instant, (f32, f32, f32))>,
     anim_timer: Option<Timer>,
     hover_timer: Option<Timer>,
+    hover_poll: Option<Timer>,
+    pointer_inside: bool,
     hold_until: Option<Instant>,
     /// Up-next rows and lyric lines last sent, so unchanged lists are not rebuilt.
     up_next_key: Vec<(String, usize)>,
@@ -158,12 +162,16 @@ fn install_island(app: &mut App, ui: &AppWindow, island: Island) {
             super::show_window(app, ui);
         });
     });
-    island.on_hover(|inside| {
-        with_app(|app, _| island_hover(app, inside));
+    // Slint's hover goes false when a button inside is clicked or the page under the pointer
+    // changes, which closed the island while changing pages. Ask Windows where the pointer is.
+    let poll = Timer::default();
+    poll.start(slint::TimerMode::Repeated, HOVER_POLL, || {
+        with_app(|app, _| poll_island_hover(app));
     });
     island.on_set_page(|page| {
         with_app(|app, ui| {
             app.desktop.popups.island_page = page.rem_euclid(PAGES);
+            app.desktop.popups.hold_until = Some(Instant::now() + HOLD_AFTER_CLICK);
             update_island_mode(app, ui);
         });
     });
@@ -251,6 +259,7 @@ fn install_island(app: &mut App, ui: &AppWindow, island: Island) {
         popups.hover_timer = Some(timer);
     }
     let lyrics_on = popups.island_lyrics;
+    app.desktop.popups.hover_poll = Some(poll);
     app.desktop.popups.island = Some(island);
     if lyrics_on {
         lyrics_view::island_shown(app, ui, true);
@@ -260,6 +269,32 @@ fn install_island(app: &mut App, ui: &AppWindow, island: Island) {
         let _ = slint::invoke_from_event_loop(|| {
             with_app(open_mini);
         });
+    }
+}
+
+/// Opens the island while the pointer is over it and closes it a moment after it leaves.
+fn poll_island_hover(app: &mut App) {
+    let popups = &mut app.desktop.popups;
+    // Test modes pick the state themselves.
+    if test_mode_name().is_some() || !popups.island_shown {
+        return;
+    }
+    let Some(island) = &popups.island else { return };
+    let Some((x, y)) = native::cursor() else {
+        return;
+    };
+    let window = island.window();
+    let (pos, size) = (window.position(), window.size());
+    let scale = window.scale_factor();
+    let shoulder = (SHOULDER * scale).round() as i32;
+    // The body only (not the curved shoulders), and a few pixels of slack below it.
+    let inside = x >= pos.x + shoulder
+        && x < pos.x + size.width as i32 - shoulder
+        && y >= pos.y
+        && y < pos.y + size.height as i32 + (4.0 * scale) as i32;
+    if inside != popups.pointer_inside {
+        popups.pointer_inside = inside;
+        island_hover(app, inside);
     }
 }
 
@@ -700,6 +735,7 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
             let _ = island.hide();
             closed = popups.island_open;
             popups.island_open = false;
+            popups.pointer_inside = false;
         }
     }
     if popups.island_shown

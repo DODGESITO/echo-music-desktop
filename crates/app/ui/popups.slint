@@ -363,7 +363,6 @@ export component Island inherits Window {
     in property <int> lyric-index;
     in property <bool> lyric-dim;
     in property <color> cover-color: #5A0F1E;
-    callback hover(bool);
     callback toggle-play;
     callback next;
     callback previous;
@@ -385,7 +384,6 @@ export component Island inherits Window {
     animate lyric-anim { duration: 320ms; easing: ease-out; }
 
     area := TouchArea {
-        changed has-hover => { root.hover(self.has-hover); }
         clicked => {
             if (!root.has-song) {
                 root.open-app();
