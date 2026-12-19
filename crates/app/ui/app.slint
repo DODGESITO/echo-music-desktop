@@ -33,6 +33,8 @@ component SideSection inherits Text {
 }
 
 component Sidebar inherits Rectangle {
+    // The page on screen (under a floating album or artist card).
+    in property <Page> shown;
     in-out property <Page> page;
     in property <string> together-label;
     in property <bool> compact;
@@ -111,28 +113,28 @@ component Sidebar inherits Rectangle {
                     icon: Icons.home;
                     label: "Inicio";
                     compact: root.compact;
-                    selected: root.page == Page.home;
+                    selected: root.shown == Page.home;
                     clicked => { root.page = Page.home; }
                 }
                 NavItem {
                     icon: Icons.explore;
                     label: "Explorar";
                     compact: root.compact;
-                    selected: root.page == Page.explore || root.page == Page.search;
+                    selected: root.shown == Page.explore || root.shown == Page.search;
                     clicked => { root.page = Page.explore; }
                 }
                 NavItem {
                     icon: Icons.library;
                     label: "Biblioteca";
                     compact: root.compact;
-                    selected: root.page == Page.library;
+                    selected: root.shown == Page.library;
                     clicked => { root.page = Page.library; }
                 }
                 NavItem {
                     icon: Icons.settings;
                     label: "Ajustes";
                     compact: root.compact;
-                    selected: root.page == Page.settings;
+                    selected: root.shown == Page.settings;
                     clicked => { root.page = Page.settings; }
                 }
                 Rectangle { height: 18px; }
@@ -146,7 +148,7 @@ component Sidebar inherits Rectangle {
                     icon: Icons.waves;
                     label: "Music Flow";
                     compact: root.compact;
-                    selected: root.page == Page.flow;
+                    selected: root.shown == Page.flow;
                     clicked => { root.page = Page.flow; }
                 }
                 NavItem {
@@ -872,82 +874,237 @@ component ShelvesPage inherits ScrollView {
     }
 }
 
-component DetailHeader inherits HorizontalLayout {
+
+// Header card of DetailModal: cover, title, artist in accent and the buttons.
+component DetailBanner inherits Rectangle {
     in property <DetailData> detail;
     in property <bool> has-songs;
     callback play-all(bool);
     callback radio;
     callback ai-modify;
-    spacing: 24px;
-    Artwork {
-        width: 200px;
-        height: 200px;
-        border-radius: root.detail.kind == 3 ? 100px : 12px;
-        url: root.detail.art-url;
-        placeholder: root.detail.kind == 3 ? Icons.person : root.detail.kind == 1 ? Icons.album : root.detail.kind == 6 ? Icons.favorite : Icons.queue;
+    property <bool> artist: root.detail.kind == 3;
+    vertical-stretch: 0;
+    border-radius: 16px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding: 20px;
+        spacing: 22px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 130px;
+                height: 130px;
+                border-radius: root.artist ? 65px : 14px;
+                border-width: root.artist ? 2px : 0px;
+                border-color: Theme.accent.with-alpha(0.6);
+                Artwork {
+                    x: root.artist ? 2px : 0px;
+                    y: self.x;
+                    width: parent.width - 2 * self.x;
+                    height: self.width;
+                    border-radius: root.artist ? self.width / 2 : 14px;
+                    url: root.detail.art-url;
+                    placeholder: root.artist ? Icons.person : root.detail.kind == 1 ? Icons.album : root.detail.kind == 6 ? Icons.favorite : Icons.queue;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.detail.title;
+                color: Theme.text;
+                font-size: root.artist ? 28px : 24px;
+                font-weight: 700;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: root.artist ? 76px : 64px;
+            }
+            if root.detail.subtitle != "": Text {
+                text: root.detail.subtitle;
+                color: root.artist ? Theme.text-secondary : Theme.accent;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            if root.detail.second != "": Text {
+                text: root.detail.second;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                overflow: elide;
+            }
+            if root.detail.description != "": Text {
+                text: root.detail.description;
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 48px;
+            }
+            Rectangle { height: 4px; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if root.artist && root.has-songs: LibraryAction {
+                    text: "Radio del Artista";
+                    icon: Icons.radio;
+                    primary: true;
+                    clicked => { root.radio(); }
+                }
+                if !root.artist && root.has-songs: LibraryAction {
+                    text: root.detail.kind == 1 ? "Reproducir álbum" : "Reproducir";
+                    icon: Icons.play;
+                    primary: true;
+                    clicked => { root.play-all(false); }
+                }
+                if root.has-songs: LibraryAction {
+                    text: "Aleatorio";
+                    icon: Icons.shuffle;
+                    clicked => { root.play-all(true); }
+                }
+                if root.detail.kind == 5: LibraryAction {
+                    text: "Modificar con IA";
+                    icon: Icons.auto-awesome;
+                    clicked => { root.ai-modify(); }
+                }
+            }
+        }
     }
-    VerticalLayout {
-        alignment: end;
-        spacing: 6px;
-        horizontal-stretch: 1;
-        Text {
-            text: root.detail.label;
-            color: Theme.text-secondary;
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 1px;
-        }
-        Text {
-            text: root.detail.title;
-            color: Theme.text;
-            font-size: 32px;
-            font-weight: 800;
-            overflow: elide;
-        }
-        if root.detail.subtitle != "": Text {
-            text: root.detail.subtitle;
-            color: Theme.text-secondary;
-            font-size: 14px;
-            overflow: elide;
-        }
-        if root.detail.second != "": Text {
-            text: root.detail.second;
-            color: Theme.text-muted;
-            font-size: 13px;
-            overflow: elide;
-        }
-        if root.detail.description != "": Text {
-            text: root.detail.description;
-            color: Theme.text-muted;
-            font-size: 12px;
-            wrap: word-wrap;
-            max-height: 48px;
-            overflow: elide;
-        }
-        Rectangle { height: 6px; }
-        HorizontalLayout {
-            spacing: 10px;
-            alignment: start;
-            if root.has-songs: PillButton {
-                text: "Reproducir";
-                icon: Icons.play;
-                primary: true;
-                clicked => { root.play-all(false); }
+}
+
+// Album, artist and playlist detail as a floating card over the page (Kotlin's AlbumModal,
+// ArtistModal and PlaylistDetailModal).
+component DetailModal inherits Rectangle {
+    in property <DetailData> detail;
+    in property <bool> loading;
+    in property <string> message;
+    in property <[SongRow]> songs;
+    in property <string> songs-title;
+    in property <[ShelfData]> shelves;
+    in property <float> enter;
+    callback close;
+    callback retry;
+    callback play-all(bool);
+    callback radio;
+    callback ai-modify;
+    callback play(string, int);
+    callback song-menu(string, int, length, length);
+    callback open-card(CardData);
+    property <bool> artist: root.detail.kind == 3;
+    background: #000000d1;
+    opacity: 1 - root.enter;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    card := Rectangle {
+        width: min(880px, root.width - 48px);
+        height: root.height * 0.88;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + root.enter * 24px;
+        border-radius: 24px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        // Clicks inside never close it.
+        TouchArea { }
+        VerticalLayout {
+            padding: 28px;
+            spacing: 16px;
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.accent;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.detail.kind == 1 ? "DETALLE DE ÁLBUM" : root.artist ? "PERFIL DE ARTISTA" : "PLAYLIST";
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                    font-family: "Consolas";
+                    font-weight: 700;
+                    letter-spacing: 2px;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    icon: Icons.close;
+                    icon-size: 22px;
+                    tint: Theme.text-secondary;
+                    clicked => { root.close(); }
+                }
             }
-            if root.has-songs: PillButton {
-                text: "Aleatorio";
-                icon: Icons.shuffle;
-                clicked => { root.play-all(true); }
+            if root.loading || root.message != "": Status {
+                vertical-stretch: 1;
+                loading: root.loading;
+                message: root.loading ? (root.artist ? "Cargando perfil…" : "Cargando canciones…") : root.message;
+                retry => { root.retry(); }
             }
-            if root.detail.kind == 3 && root.has-songs: PillButton {
-                text: "Radio";
-                icon: Icons.radio;
-                clicked => { root.radio(); }
+            // Short lists (and artists, with their shelves): everything in one scroll.
+            if !root.loading && root.message == "" && root.songs.length <= 100: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 16px;
+                    banner-a := DetailBanner {
+                        detail: root.detail;
+                        has-songs: root.songs.length > 0;
+                        play-all(shuffle) => { root.play-all(shuffle); }
+                        radio => { root.radio(); }
+                        ai-modify => { root.ai-modify(); }
+                    }
+                    if root.songs.length > 0 && root.songs-title != "": Text {
+                        text: root.songs-title.to-uppercase();
+                        color: Theme.text-muted;
+                        font-size: 11px;
+                        font-family: "Consolas";
+                        font-weight: 700;
+                        letter-spacing: 1.5px;
+                    }
+                    if root.songs.length == 0 && root.shelves.length == 0: Text {
+                        text: "No hay canciones.";
+                        color: Theme.text-secondary;
+                    }
+                    VerticalLayout {
+                        for song[i] in root.songs: SongItem {
+                            song: song;
+                            number: i + 1;
+                            clicked => { root.play("detail", i); }
+                            menu(x, y) => { root.song-menu("detail", i, x, y); }
+                        }
+                    }
+                    for shelf[i] in root.shelves: ShelfView {
+                        shelf: shelf;
+                        key: "detail/" + i;
+                        open-card(card) => { root.open-card(card); }
+                        play(key, index) => { root.play(key, index); }
+                    }
+                }
             }
-            if root.detail.kind == 5: PillButton {
-                text: "Modificar con IA";
-                icon: Icons.waves;
-                clicked => { root.ai-modify(); }
+            // Long playlists: the banner stays and the songs scroll by.
+            if !root.loading && root.message == "" && root.songs.length > 100: DetailBanner {
+                detail: root.detail;
+                has-songs: true;
+                play-all(shuffle) => { root.play-all(shuffle); }
+                radio => { root.radio(); }
+                ai-modify => { root.ai-modify(); }
+            }
+            if !root.loading && root.message == "" && root.songs.length > 100: ListView {
+                vertical-stretch: 1;
+                for song[i] in root.songs: SongItem {
+                    song: song;
+                    number: i + 1;
+                    clicked => { root.play("detail", i); }
+                    menu(x, y) => { root.song-menu("detail", i, x, y); }
+                }
             }
         }
     }
@@ -964,6 +1121,10 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     in-out property <Page> page: Page.home;
+    // The page under an album, artist or playlist card (those float over the last page).
+    property <Page> base-page: Page.home;
+    property <bool> detail-floating: root.page == Page.detail && !root.detail-is-category;
+    property <Page> shown-page: self.detail-floating ? self.base-page : self.page;
     // Home: "Buenos días"… and the last songs played.
     in property <string> greeting: "Hola";
     in property <[SongRow]> recent;
@@ -1365,6 +1526,9 @@ export component AppWindow inherits Window {
     callback shortcut(string);
 
     changed page => {
+        if (root.page != Page.detail) {
+            root.base-page = root.page;
+        }
         root.page-ticks += 1;
         root.page-shown(root.page);
     }
@@ -1409,6 +1573,8 @@ export component AppWindow inherits Window {
                     root.menu-open = false;
                 } else if (root.np-open) {
                     root.np-close();
+                } else if (root.detail-floating) {
+                    root.go-back();
                 }
                 self.focus();
                 return accept;
@@ -1471,6 +1637,7 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 Sidebar {
                     page <=> root.page;
+                    shown: root.shown-page;
                     compact: root.width < 1100px;
                     echo-find => { root.ef-show(); }
                     together-label: root.lt-label;
@@ -1489,12 +1656,12 @@ export component AppWindow inherits Window {
                     // Top: the back button on album, artist and playlist pages, and on Explorar
                     // the big search field with the Descubrir / Resultados tabs (Kotlin layout).
                     VerticalLayout {
-                        property <bool> explore-top: root.page == Page.explore || root.page == Page.search;
+                        property <bool> explore-top: root.shown-page == Page.explore || root.shown-page == Page.search;
                         padding-left: 28px;
                         padding-right: 28px;
-                        padding-top: self.explore-top || root.page == Page.detail ? 20px : 0px;
+                        padding-top: self.explore-top || (root.page == Page.detail && root.detail-is-category) ? 20px : 0px;
                         spacing: 0px;
-                        if root.page == Page.detail && root.can-back: HorizontalLayout {
+                        if root.page == Page.detail && root.detail-is-category && root.can-back: HorizontalLayout {
                             alignment: start;
                             IconButton {
                                 icon: Icons.back;
@@ -1522,12 +1689,12 @@ export component AppWindow inherits Window {
                             alignment: start;
                             Chip {
                                 text: "Descubrir";
-                                selected: root.page == Page.explore;
+                                selected: root.shown-page == Page.explore;
                                 clicked => { root.page = Page.explore; }
                             }
                             Chip {
                                 text: "Resultados";
-                                selected: root.page == Page.search;
+                                selected: root.shown-page == Page.search;
                                 clicked => { root.page = Page.search; }
                             }
                         }
@@ -1538,7 +1705,7 @@ export component AppWindow inherits Window {
                         Rectangle {
                         y: root.page-in * 16px;
                         opacity: 1 - root.page-in;
-                        if root.page == Page.search: VerticalLayout {
+                        if root.shown-page == Page.search: VerticalLayout {
                             padding-left: 28px;
                             padding-right: 28px;
                             padding-top: 12px;
@@ -1563,7 +1730,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        if root.page == Page.flow: FlowPage {
+                        if root.shown-page == Page.flow: FlowPage {
                             has-item: root.flow-has-item;
                             title: root.flow-title;
                             artist: root.flow-artist;
@@ -1581,7 +1748,7 @@ export component AppWindow inherits Window {
                             step(d) => { root.flow-step(d); }
                             action(a) => { root.flow-action(a); }
                         }
-                        if root.page == Page.home: HomePage {
+                        if root.shown-page == Page.home: HomePage {
                             greeting: root.greeting;
                             recent: root.recent;
                             shelves: root.home;
@@ -1594,19 +1761,19 @@ export component AppWindow inherits Window {
                             ai-create => { root.ai-mode = 0; }
                             retry => { root.retry(); }
                         }
-                        if root.page == Page.explore && root.explore.length > 0: ShelvesPage {
+                        if root.shown-page == Page.explore && root.explore.length > 0: ShelvesPage {
                             title: "";
                             shelves: root.explore;
                             prefix: "explore";
                             open-card(card) => { root.open-card(card); }
                             play(key, i) => { root.play-list(key, i); }
                         }
-                        if root.page == Page.explore && root.explore.length == 0: Status {
+                        if root.shown-page == Page.explore && root.explore.length == 0: Status {
                             loading: root.explore-loading;
                             message: root.explore-message;
                             retry => { root.retry(); }
                         }
-                        if root.page == Page.detail && (root.detail-loading || root.detail-message != ""): Status {
+                        if root.page == Page.detail && root.detail-is-category && (root.detail-loading || root.detail-message != ""): Status {
                             loading: root.detail-loading;
                             message: root.detail-message;
                             retry => { root.retry(); }
@@ -1619,69 +1786,7 @@ export component AppWindow inherits Window {
                             open-card(card) => { root.open-card(card); }
                             play(key, i) => { root.play-list(key, i); }
                         }
-                        // Artist: header, top songs and shelves in one scroll.
-                        if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && !root.detail-is-category && root.detail-shelves.length > 0 && root.detail-songs.length <= 100: ScrollView {
-                            VerticalLayout {
-                                padding: 20px;
-                                padding-top: 8px;
-                                spacing: 12px;
-                                DetailHeader {
-                                    detail: root.detail;
-                                    has-songs: root.detail-songs.length > 0;
-                                    play-all(shuffle) => { root.play-detail(shuffle); }
-                                    radio => { root.detail-radio(); }
-                                    ai-modify => { root.ai-mode = 2; }
-                                }
-                                if root.detail-songs.length > 0: Text {
-                                    text: root.detail-songs-title;
-                                    color: Theme.text;
-                                    font-size: 20px;
-                                    font-weight: 700;
-                                }
-                                VerticalLayout {
-                                    for song[i] in root.detail-songs: SongItem {
-                                        song: song;
-                                        number: i + 1;
-                                        clicked => { root.play-list("detail", i); }
-                                    menu(x, y) => { root.song-menu("detail", i, x, y); }
-                                    }
-                                }
-                                Rectangle { height: 12px; }
-                                for shelf[i] in root.detail-shelves: ShelfView {
-                                    shelf: shelf;
-                                    key: "detail/" + i;
-                                    open-card(card) => { root.open-card(card); }
-                                    play(key, index) => { root.play-list(key, index); }
-                                }
-                            }
-                        }
-                        // Album and playlist: fixed header, long song list.
-                        if root.page == Page.detail && !root.detail-loading && root.detail-message == "" && !root.detail-is-category && (root.detail-shelves.length == 0 || root.detail-songs.length > 100): VerticalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
-                            spacing: 16px;
-                            DetailHeader {
-                                detail: root.detail;
-                                has-songs: root.detail-songs.length > 0;
-                                play-all(shuffle) => { root.play-detail(shuffle); }
-                                radio => { root.detail-radio(); }
-                                ai-modify => { root.ai-mode = 2; }
-                            }
-                            if root.detail-songs.length == 0: Text {
-                                text: "No hay canciones.";
-                                color: Theme.text-secondary;
-                            }
-                            ListView {
-                                vertical-stretch: 1;
-                                for song[i] in root.detail-songs: SongItem {
-                                    song: song;
-                                    number: i + 1;
-                                    clicked => { root.play-list("detail", i); }
-                                    menu(x, y) => { root.song-menu("detail", i, x, y); }
-                                }
-                            }
-                        }
-                        if root.page == Page.library: VerticalLayout {
+                        if root.shown-page == Page.library: VerticalLayout {
                             padding-left: 28px;
                             padding-right: 28px;
                             padding-top: 20px;
@@ -1824,7 +1929,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        if root.page == Page.settings: SettingsPage {
+                        if root.shown-page == Page.settings: SettingsPage {
                             tab <=> root.settings-tab;
                             account-state: root.account-state;
                             account-name: root.account-name;
@@ -2024,6 +2129,23 @@ export component AppWindow inherits Window {
                 format-time(v) => { return root.format-time(v); }
             }
         }
+    }
+    if root.detail-floating: DetailModal {
+        detail: root.detail;
+        loading: root.detail-loading;
+        message: root.detail-message;
+        songs: root.detail-songs;
+        songs-title: root.detail-songs-title;
+        shelves: root.detail-shelves;
+        enter: root.page-in;
+        close => { root.go-back(); }
+        retry => { root.retry(); }
+        play-all(shuffle) => { root.play-detail(shuffle); }
+        radio => { root.detail-radio(); }
+        ai-modify => { root.ai-mode = 2; }
+        play(key, i) => { root.play-list(key, i); }
+        song-menu(key, i, x, y) => { root.song-menu(key, i, x, y); }
+        open-card(card) => { root.open-card(card); }
     }
     // The expanded player covers the whole window, like the Kotlin modal.
     if root.np-open: NowPlayingView {
