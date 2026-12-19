@@ -1,7 +1,7 @@
 // Equalizer window: on/off, presets and ten vertical bands (port of the Kotlin EqualizerModal).
-import { Switch } from "std-widgets.slint";
+
 import { Theme } from "theme.slint";
-import { Chip, PillButton } from "widgets.slint";
+import { Chip, PillButton, Switch } from "widgets.slint";
 
 // One band: drag up for more, down for less (-12..+12 dB, half-dB steps).
 component Band inherits VerticalLayout {

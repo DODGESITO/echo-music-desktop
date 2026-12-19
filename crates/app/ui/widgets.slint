@@ -338,6 +338,143 @@ export component NavItem inherits Rectangle {
 }
 
 // Tab chip, as in Biblioteca.
+// Settings slider in the app's colors (Material 3 look with the accent), same API as the
+// std-widgets Slider: minimum, maximum, step, value and changed.
+export component Slider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in-out property <float> value;
+    in property <bool> enabled: true;
+    callback changed(float);
+    height: 24px;
+    property <float> ratio: (root.value - root.minimum) / max(0.0001, root.maximum - root.minimum);
+    property <length> knob-x: root.ratio * (root.width - 4px);
+    // Active part
+    Rectangle {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: max(0px, root.knob-x - 6px);
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.accent;
+    }
+    // Inactive part
+    Rectangle {
+        x: root.knob-x + 10px;
+        y: (root.height - self.height) / 2;
+        width: max(0px, root.width - root.knob-x - 10px);
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.border;
+    }
+    Rectangle {
+        x: root.knob-x;
+        y: (root.height - self.height) / 2;
+        width: 4px;
+        height: 20px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        function set-from(x: length) {
+            let raw = root.minimum + clamp(x / root.width, 0, 1) * (root.maximum - root.minimum);
+            let stepped = root.step > 0 ? root.minimum + round((raw - root.minimum) / root.step) * root.step : raw;
+            if (stepped != root.value) {
+                root.value = stepped;
+                root.changed(stepped);
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                self.set-from(self.mouse-x);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                self.set-from(self.mouse-x);
+            }
+        }
+    }
+}
+
+// Material 3 switch in the app's colors (Kotlin's SwitchDefaults.colors with the accent).
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled;
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    opacity: root.enabled ? 1 : 0.38;
+    background: root.checked ? Theme.accent : Theme.border;
+    border-width: root.checked ? 0px : 2px;
+    border-color: Theme.text-muted.with-alpha(0.6);
+    animate background { duration: 160ms; }
+    thumb := Rectangle {
+        property <length> size: root.checked ? 24px : (touch.pressed ? 28px : 16px);
+        width: self.size;
+        height: self.size;
+        border-radius: self.size / 2;
+        x: root.checked ? root.width - self.size - 4px : (touch.pressed ? 2px : 8px);
+        y: (root.height - self.size) / 2;
+        background: root.checked ? white : Theme.text-muted;
+        animate x, width, height { duration: 160ms; easing: ease-out; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
+// A tab of Biblioteca and Ajustes (Kotlin's pill: icon, name and an optional count).
+export component PillTab inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <int> count;
+    in property <bool> selected;
+    callback clicked;
+    height: 34px;
+    width: row.preferred-width;
+    border-radius: 17px;
+    background: root.selected ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.surface-elevated : Theme.surface;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent.with-alpha(0.6) : Theme.border;
+    animate background, border-color { duration: 140ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    row := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 7px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 15px; tint: root.selected ? Theme.accent : Theme.text-muted; }
+        }
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-size: 13px;
+            font-weight: root.selected ? 700 : 500;
+            vertical-alignment: center;
+        }
+        if root.count > 0: Text {
+            text: root.count;
+            color: Theme.text-muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // Kotlin-style tab chip: dark with a thin border, accent border when selected.
 export component Chip inherits Rectangle {
     in property <string> text;

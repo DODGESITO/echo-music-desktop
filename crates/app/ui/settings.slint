@@ -1,23 +1,35 @@
 // Ajustes: YouTube Music account (sign in, sync, sign out).
-import { ScrollView, Switch, LineEdit, Slider, ComboBox } from "std-widgets.slint";
+import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, PillButton, Artwork } from "widgets.slint";
+import { Icon, PillButton, Artwork, PillTab, Switch, Slider } from "widgets.slint";
 
+// A settings card (Kotlin's SettingsCard): accent icon and monospace title.
 component Section inherits Rectangle {
     in property <string> title;
-    border-radius: 14px;
+    in property <string> icon;
+    border-radius: 16px;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
     VerticalLayout {
         padding: 20px;
         spacing: 14px;
-        Text {
-            text: root.title;
-            color: Theme.text-muted;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 1.5px;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            if root.icon != "": VerticalLayout {
+                alignment: center;
+                Icon { d: root.icon; size: 18px; tint: Theme.accent; }
+            }
+            Text {
+                text: root.title;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                font-family: "Consolas";
+                font-weight: 700;
+                letter-spacing: 1px;
+                vertical-alignment: center;
+            }
         }
         @children
     }
@@ -133,18 +145,45 @@ export component SettingsPage inherits ScrollView {
     property <bool> show-cookie;
     property <bool> confirm-logout;
 
+    // Section tab (Kotlin's SettingsSection): 0 Cuentas, 1 Reproducción, 2 Letras e IA,
+    // 3 Privacidad, 4 Sistema, 5 Acerca de.
+    in-out property <int> tab;
+
     VerticalLayout {
-        padding: 20px;
-        padding-top: 8px;
-        spacing: 16px;
+        padding-left: 28px;
+        padding-right: 28px;
+        padding-top: 20px;
+        padding-bottom: 40px;
+        spacing: 24px;
         alignment: start;
         Text {
             text: "Ajustes";
             color: Theme.text;
-            font-size: 26px;
+            font-size: 24px;
             font-weight: 700;
         }
-        Section {
+        Flickable {
+            height: 34px;
+            viewport-width: tabs.preferred-width;
+            tabs := HorizontalLayout {
+                spacing: 8px;
+                for t[i] in [
+                    { icon: Icons.account-circle, text: "Cuentas" },
+                    { icon: Icons.equalizer, text: "Reproducción" },
+                    { icon: Icons.translate, text: "Letras e IA" },
+                    { icon: Icons.lock, text: "Privacidad" },
+                    { icon: Icons.computer, text: "Sistema" },
+                    { icon: Icons.info, text: "Acerca de" },
+                ]: PillTab {
+                    icon: t.icon;
+                    text: t.text;
+                    selected: root.tab == i;
+                    clicked => { root.tab = i; }
+                }
+            }
+        }
+        if root.tab == 0: Section {
+            icon: Icons.sync;
             title: "CUENTA DE YOUTUBE MUSIC";
             if root.account-state == 2: HorizontalLayout {
                 spacing: 14px;
@@ -296,7 +335,8 @@ export component SettingsPage inherits ScrollView {
                 color: Theme.text-muted;
             }
         }
-        Section {
+        if root.tab == 1: Section {
+            icon: Icons.equalizer;
             title: "SONIDO";
             HorizontalLayout {
                 spacing: 12px;
@@ -421,7 +461,8 @@ export component SettingsPage inherits ScrollView {
                 }
             }
         }
-        Section {
+        if root.tab == 2: Section {
+            icon: Icons.translate;
             title: "LETRAS";
             HorizontalLayout {
                 spacing: 12px;
@@ -522,7 +563,8 @@ export component SettingsPage inherits ScrollView {
                 color: Theme.text-muted;
             }
         }
-        Section {
+        if root.tab == 0: Section {
+            icon: Icons.smartphone;
             title: "ECHO CONNECT";
             HorizontalLayout {
                 spacing: 12px;
@@ -609,7 +651,8 @@ export component SettingsPage inherits ScrollView {
                 wrap: word-wrap;
             }
         }
-        Section {
+        if root.tab == 1: Section {
+            icon: Icons.filter-alt;
             title: "CONTENIDO";
             HorizontalLayout {
                 spacing: 12px;
@@ -678,7 +721,8 @@ export component SettingsPage inherits ScrollView {
                 }
             }
         }
-        Section {
+        if root.tab == 3: Section {
+            icon: Icons.backup;
             title: "COPIA DE SEGURIDAD";
             Note { text: "Guarda en un .zip tus playlists, favoritos, historial, estadísticas, ajustes, ecualizador y bloqueos. Es el mismo formato de la versión anterior de Echo Music. No incluye tu cuenta de YouTube ni las claves."; }
             HorizontalLayout {
@@ -695,7 +739,8 @@ export component SettingsPage inherits ScrollView {
                 }
             }
         }
-        Section {
+        if root.tab == 3: Section {
+            icon: Icons.history;
             title: "CUENTAS DE ESCUCHA";
             Note { text: "Guarda lo que escuchas en Last.fm o ListenBrainz. Una canción cuenta al oír la mitad o 4 minutos. Las claves se guardan cifradas en esta PC."; }
             Text { text: "ListenBrainz"; color: Theme.text; font-size: 14px; }
@@ -767,7 +812,8 @@ export component SettingsPage inherits ScrollView {
                 }
             }
         }
-        Section {
+        if root.tab == 3: Section {
+            icon: Icons.trending-up;
             title: "ESTADÍSTICAS";
             HorizontalLayout {
                 spacing: 12px;
@@ -784,7 +830,8 @@ export component SettingsPage inherits ScrollView {
                 }
             }
         }
-        Section {
+        if root.tab == 4: Section {
+            icon: Icons.computer;
             title: "VENTANA Y SISTEMA";
             HorizontalLayout {
                 spacing: 12px;
@@ -890,7 +937,8 @@ export component SettingsPage inherits ScrollView {
                 text: "Espacio: reproducir o pausar · ← →: 5 s atrás o adelante · ↑ ↓: volumen · M: silencio · N / P: siguiente o anterior · L: me gusta · S: aleatorio · R: repetir · Ctrl+F: buscar · Ctrl+M: mini reproductor · Ctrl+W: ocultar · Ctrl+Q: salir · Esc: cerrar paneles. Las letras no funcionan mientras escribes en un campo.";
             }
         }
-        Section {
+        if root.tab == 5: Section {
+            icon: Icons.info;
             title: "ACERCA DE";
             Text { text: root.upd-version; color: Theme.text; font-size: 14px; }
             if root.upd-message != "": Note { text: root.upd-message; }

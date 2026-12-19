@@ -334,7 +334,13 @@ fn main() {
         .and_then(|s| s.split_once('x').map(|(w, h)| (w.parse(), h.parse())))
         .and_then(|(w, h)| Some((w.ok()?, h.ok()?)))
     {
-        ui.window().set_size(slint::LogicalSize::new(w, h));
+        // After the saved window size is restored.
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_secs(3), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_size(slint::LogicalSize::new(w, h));
+            }
+        });
     }
     let _snapshot_timer = std::env::var_os("ECHO_MUSIC_SNAPSHOT").map(|path| {
         let delay = std::env::var("ECHO_MUSIC_SNAPSHOT_DELAY")
@@ -926,10 +932,13 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
             if let Some(tab) = id.strip_prefix("library") {
                 ui.set_library_tab(tab.trim_start_matches('/').parse().unwrap_or(0));
             }
+            if let Some(tab) = id.strip_prefix("settings/") {
+                ui.set_settings_tab(tab.parse().unwrap_or(0));
+            }
             View::Page(match id {
                 "explore" => Page::Explore,
                 "flow" => Page::Flow,
-                "settings" => Page::Settings,
+                id if id.starts_with("settings") => Page::Settings,
                 id if id.starts_with("library") => Page::Library,
                 _ => Page::Home,
             })

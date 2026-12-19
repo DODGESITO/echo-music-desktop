@@ -2,7 +2,7 @@ import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
 import { Tray } from "tray.slint";
 import { MiniPlayer, Island, IslandSong } from "popups.slint";
-import { SongMenu, MenuEntry, EmptyState } from "widgets.slint";
+import { SongMenu, MenuEntry, EmptyState, PillTab } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
 import { WrappedArtist, WrappedDialog } from "wrapped.slint";
@@ -470,7 +470,8 @@ component PlayerBar inherits Rectangle {
             width: min(320px, root.width * 0.3);
             alignment: end;
             spacing: 4px;
-            if root.has-song: VerticalLayout {
+            // Narrow windows keep only the essentials (the Kotlin bar is wider).
+            if root.has-song && root.width >= 1100px: VerticalLayout {
                 alignment: center;
                 BarButton {
                     icon: Icons.playlist-add;
@@ -478,7 +479,8 @@ component PlayerBar inherits Rectangle {
                     clicked => { root.now-action("playlist"); }
                 }
             }
-            if root.has-song: VerticalLayout {
+            // Narrow windows keep only the essentials (the Kotlin bar is wider).
+            if root.has-song && root.width >= 1100px: VerticalLayout {
                 alignment: center;
                 BarButton {
                     icon: Icons.radio;
@@ -519,7 +521,7 @@ component PlayerBar inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 SeekBar {
-                    width: 96px;
+                    width: root.width < 1100px ? 64px : 96px;
                     value: root.volume;
                     moved(v) => {
                         root.volume = v;
@@ -766,48 +768,6 @@ component HomePage inherits ScrollView {
             loading: root.loading;
             message: root.message;
             retry => { root.retry(); }
-        }
-    }
-}
-
-// A tab of Biblioteca (Kotlin's library sub-tab pill: icon, name and count).
-component LibraryTab inherits Rectangle {
-    in property <string> icon;
-    in property <string> text;
-    in property <int> count;
-    in property <bool> selected;
-    callback clicked;
-    height: 34px;
-    width: row.preferred-width;
-    border-radius: 17px;
-    background: root.selected ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.surface-elevated : Theme.surface;
-    border-width: 1px;
-    border-color: root.selected ? Theme.accent.with-alpha(0.6) : Theme.border;
-    animate background, border-color { duration: 140ms; }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    row := HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        spacing: 7px;
-        VerticalLayout {
-            alignment: center;
-            Icon { d: root.icon; size: 15px; tint: root.selected ? Theme.accent : Theme.text-muted; }
-        }
-        Text {
-            text: root.text;
-            color: root.selected ? Theme.text : Theme.text-secondary;
-            font-size: 13px;
-            font-weight: root.selected ? 700 : 500;
-            vertical-alignment: center;
-        }
-        if root.count > 0: Text {
-            text: root.count;
-            color: Theme.text-muted;
-            font-size: 11px;
-            vertical-alignment: center;
         }
     }
 }
@@ -1205,6 +1165,8 @@ export component AppWindow inherits Window {
     callback picker-pick(int);
     callback picker-create(string);
     // Biblioteca: counts of each tab, and its buttons ("new" opens the Nueva menu).
+    // Ajustes: the selected section tab.
+    in-out property <int> settings-tab;
     in property <[int]> library-counts: [0, 0, 0, 0, 0, 0];
     callback library-action(string, length, length);
 
@@ -1514,7 +1476,10 @@ export component AppWindow inherits Window {
                     together-label: root.lt-label;
                     together => { root.lt-show(); }
                     wrapped => { root.show-wrapped(); }
-                    account => { root.page = Page.settings; }
+                    account => {
+                        root.settings-tab = 0;
+                        root.page = Page.settings;
+                    }
                     account-name: root.account-name;
                     account-avatar: root.account-avatar;
                     account-detail: root.account-email != "" ? root.account-email : "YouTube Music";
@@ -1735,7 +1700,7 @@ export component AppWindow inherits Window {
                                         { icon: Icons.download-done, text: "Descargas" },
                                         { icon: Icons.computer, text: "En este PC" },
                                         { icon: Icons.library-music, text: "Spotify" },
-                                    ]: LibraryTab {
+                                    ]: PillTab {
                                         icon: tab.icon;
                                         text: tab.text;
                                         count: root.library-counts[t];
@@ -1860,6 +1825,7 @@ export component AppWindow inherits Window {
                             }
                         }
                         if root.page == Page.settings: SettingsPage {
+                            tab <=> root.settings-tab;
                             account-state: root.account-state;
                             account-name: root.account-name;
                             account-email: root.account-email;
