@@ -208,7 +208,8 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
   - Actualización sola: la copia instalada, oculta en la bandeja y con una lista de prueba que ofrecía otra versión, la encontró y la verificó, y a los 5 minutos se cerró, la instaló (código 0) y se abrió otra vez en la bandeja.
   - Desinstalar no deja programa, accesos ni registro, y no toca `~/.echomusic`.
 - Mediciones: instalador de **17,8 MB** (la 1.3.6 instalada ocupa ~160 MB); el programa ocupa 77 MB por el diccionario japonés. Abre en **70–160 ms** y usa **~45 MB** de RAM oculta en la bandeja (12 MB privados).
-- Falta: publicar la beta como *prerelease* para que la pruebes, y después la 2.0.0 y unir la rama a `main`. Las 1.3.x no ven las *prereleases*; solo se actualizarán cuando se publique la 2.0.0 normal.
+- **Beta publicada** el 2026-12-18 como *prerelease*: [v2.0.0-beta.1](https://github.com/DODGESITO/echo-music-desktop/releases/tag/v2.0.0-beta.1). GitHub sigue dando la 1.3.6 como última versión, así que las 1.3.x no la reciben; el actualizador Rust probado contra GitHub: una beta anterior la encuentra, la beta está al día y una versión normal no ve las betas.
+- Falta: que la pruebes en tu PC, y después publicar la 2.0.0 (esa sí llega sola a las 1.3.5+) y unir la rama a `main`.
 
 ## Qué necesitaba aprobación (aprobado)
 
