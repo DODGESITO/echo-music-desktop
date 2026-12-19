@@ -851,6 +851,18 @@ export component AppWindow inherits Window {
     in-out property <bool> sys-island;
     in-out property <bool> sys-island-fullscreen;
     in-out property <bool> sys-island-idle;
+    in property <string> upd-version;
+    in property <string> upd-message;
+    in property <bool> upd-checking;
+    in property <bool> upd-ready;
+    in property <bool> upd-page;
+    in property <bool> upd-can-auto;
+    in-out property <bool> upd-check;
+    in-out property <bool> upd-auto;
+    callback upd-check-now;
+    callback upd-restart;
+    callback upd-open-page;
+    callback upd-options-changed;
     in-out property <bool> sys-discord;
     in property <bool> sys-startup-supported;
     callback system-options-changed;
@@ -1330,6 +1342,18 @@ export component AppWindow inherits Window {
                             sys-island-fullscreen <=> root.sys-island-fullscreen;
                             sys-island-idle <=> root.sys-island-idle;
                             sys-discord <=> root.sys-discord;
+                            upd-version: root.upd-version;
+                            upd-message: root.upd-message;
+                            upd-checking: root.upd-checking;
+                            upd-ready: root.upd-ready;
+                            upd-page: root.upd-page;
+                            upd-can-auto: root.upd-can-auto;
+                            upd-check <=> root.upd-check;
+                            upd-auto <=> root.upd-auto;
+                            upd-check-now => { root.upd-check-now(); }
+                            upd-restart => { root.upd-restart(); }
+                            upd-open-page => { root.upd-open-page(); }
+                            upd-options-changed => { root.upd-options-changed(); }
                             au-normalize <=> root.au-normalize;
                             au-loudness <=> root.au-loudness;
                             au-speed <=> root.au-speed;

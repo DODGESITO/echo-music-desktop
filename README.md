@@ -7,13 +7,14 @@ El plan completo, por fases, está en [docs/plan-rust.md](docs/plan-rust.md).
 
 ## Estado
 
-**Fases 0 y 1 listas:** buscar canciones en YouTube Music, reproducirlas mientras se descargan,
-pausar, adelantar, volumen y pasar a la siguiente de la lista.
+**2.0.0-beta.1:** las mismas funciones que la versión Kotlin 1.3.6, con los mismos datos de
+`~/.echomusic`. Su instalador reemplaza a la 1.3.x y se actualiza solo. Ver `docs/plan-rust.md`.
 
 | | Kotlin 1.3.6 | Rust (esta rama) |
 |---|---|---|
-| Memoria reproduciendo | varios cientos de MB | ~48 MB |
-| Tamaño del programa | ~160 MB instalado | ~15 MB |
+| Memoria reproduciendo | varios cientos de MB | ~50–65 MB |
+| Instalador | ~160 MB instalado | 17,8 MB |
+| Arranque | varios segundos | 70–160 ms |
 
 ## Compilar
 
@@ -31,6 +32,9 @@ carga el entorno de Visual Studio:
 scripts\cargo-msvc.cmd run --release -p echo-music
 ```
 
+Instalador: `powershell -ExecutionPolicy Bypass -File scripts\build-msi.ps1 -Build -Wix <carpeta de WiX 3.11>`
+deja `target\EchoMusic-<versión>.msi` y su `.sha256`.
+
 Pruebas: `cargo test --workspace`. Pruebas contra YouTube real:
 `cargo run -p ytmusic --example probe -- "canción"` y `cargo run -p audio --example play`.
 
@@ -41,6 +45,8 @@ Pruebas: `cargo test --workspace`. Pruebas contra YouTube real:
 | `crates/app` | Ventana y pantallas (Slint) |
 | `crates/ytmusic` | Cliente de YouTube Music: sesión de invitado, búsqueda, audio |
 | `crates/audio` | Reproduce el audio AAC mientras se descarga |
+| `crates/updater` | Actualizaciones desde GitHub (MSI verificado con SHA-256) |
+| `packaging` | Instalador MSI (WiX) |
 
 ## Licencia
 

@@ -22,6 +22,7 @@ mod sound;
 mod sponsor;
 mod spotify_view;
 mod together_view;
+mod updates;
 mod video_view;
 
 use audio::{AudioEngine, PlaybackState, StreamRequest};
@@ -145,6 +146,7 @@ struct App {
     echofind: echofind_view::State,
     together: together_view::State,
     np: video_view::State,
+    update: updates::State,
 
     /// Song the open "⋯" menu is about.
     menu: Option<menu::MenuTarget>,
@@ -211,6 +213,9 @@ fn main() {
         log::warn!("preferences: {e}");
         Preferences::load(&std::env::temp_dir().join("echo-music-none")).expect("empty preferences")
     });
+    if updates::install_pending_on_start(&prefs, start_hidden) {
+        return;
+    }
     let library = Library::load(&dir)
         .map_err(|e| log::warn!("library: {e}"))
         .ok();
@@ -295,6 +300,7 @@ fn main() {
             echofind: Default::default(),
             together: Default::default(),
             np: Default::default(),
+            update: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
             desktop: Default::default(),
@@ -355,6 +361,7 @@ fn main() {
         connect::init(app, ui);
     });
     with_app(|app, ui| desktop::init(app, ui, !start_hidden));
+    with_app(updates::init);
     // Keeps running with the window hidden in the tray, until "Salir".
     slint::run_event_loop_until_quit().expect("run event loop");
 
@@ -365,10 +372,23 @@ fn main() {
         if let Some(login) = app.login.take() {
             login.cancel();
         }
+        updates::on_exit(app);
     });
 }
 
 fn wire_callbacks(ui: &AppWindow) {
+    ui.on_upd_check_now(|| {
+        with_app(|app, ui| updates::check(app, ui, true));
+    });
+    ui.on_upd_restart(|| {
+        with_app(|app, _| updates::restart_now(app));
+    });
+    ui.on_upd_open_page(|| {
+        with_app(|app, _| updates::open_page(app));
+    });
+    ui.on_upd_options_changed(|| {
+        with_app(updates::options_changed);
+    });
     ui.on_system_options_changed(|| {
         with_app(desktop::options_changed);
     });

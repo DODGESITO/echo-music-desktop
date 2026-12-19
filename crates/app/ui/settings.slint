@@ -56,6 +56,18 @@ export component SettingsPage inherits ScrollView {
     callback lyrics-options-changed;
 
     // Ventana y sistema
+    in property <string> upd-version;
+    in property <string> upd-message;
+    in property <bool> upd-checking;
+    in property <bool> upd-ready;
+    in property <bool> upd-page;
+    in property <bool> upd-can-auto;
+    in-out property <bool> upd-check;
+    in-out property <bool> upd-auto;
+    callback upd-check-now;
+    callback upd-restart;
+    callback upd-open-page;
+    callback upd-options-changed;
     in-out property <bool> sys-tray;
     in-out property <bool> sys-startup;
     in property <bool> sys-startup-supported;
@@ -880,8 +892,54 @@ export component SettingsPage inherits ScrollView {
         }
         Section {
             title: "ACERCA DE";
-            Note {
-                text: "Echo Music para Windows, versión de prueba en Rust (Fase 5).";
+            Text { text: root.upd-version; color: Theme.text; font-size: 14px; }
+            if root.upd-message != "": Note { text: root.upd-message; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                PillButton {
+                    text: root.upd-checking ? "Buscando…" : "Buscar ahora";
+                    clicked => { root.upd-check-now(); }
+                }
+                if root.upd-ready: PillButton {
+                    text: "Reiniciar y actualizar";
+                    primary: true;
+                    clicked => { root.upd-restart(); }
+                }
+                if root.upd-page: PillButton {
+                    text: "Ver novedades";
+                    clicked => { root.upd-open-page(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Buscar actualizaciones"; color: Theme.text; font-size: 14px; }
+                    Note { text: "Al abrir Echo Music y cada pocas horas."; }
+                }
+                Switch {
+                    checked <=> root.upd-check;
+                    toggled => { root.upd-options-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "Instalarlas solas"; color: Theme.text; font-size: 14px; }
+                    Note {
+                        text: root.upd-can-auto
+                            ? "Se descargan y se instalan al cerrar Echo Music, sin preguntar."
+                            : "Solo la versión instalada se actualiza sola.";
+                    }
+                }
+                Switch {
+                    checked <=> root.upd-auto;
+                    toggled => { root.upd-options-changed(); }
+                }
             }
         }
     }

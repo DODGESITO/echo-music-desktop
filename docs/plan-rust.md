@@ -1,6 +1,6 @@
 # Plan de trabajo: Echo Music para PC en Rust + Slint
 
-Estado: **aprobado el 2026-12-10**. Fases 0 a 3 terminadas el 2026-12-10, la 4 el 2026-12-14 y la 5 el 2026-12-17 (ver "Avance").
+Estado: **aprobado el 2026-12-10**. Fases 0 a 3 terminadas el 2026-12-10, la 4 el 2026-12-14, la 5 el 2026-12-17 y la 6 el 2026-12-18; la 7 en curso (ver "Avance").
 
 ## Objetivo
 
@@ -147,7 +147,7 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
 - Copias de seguridad en .zip con el mismo formato que Kotlin: no incluyen la cuenta de YouTube, las descargas ni las claves, y al restaurar se conservan las claves de esta PC.
 - Los reintentos cuando YouTube está ocupado ya venían de la Fase 1.
 
-### Fase 6 (en curso, 2026-12-17)
+### Fase 6 (2026-12-17 y 2026-12-18)
 - Echo Connect con Echo Music para Android, con el mismo protocolo que Kotlin. Usa el puerto 45871, mDNS `_echomusic._tcp`, un código de 6 dígitos que dura 60 s y el mismo `echo_connect.json`.
   - Viene apagado. Se activa en Ajustes.
   - Busca celulares en la misma Wi-Fi y se empareja en los dos sentidos: la PC muestra el código o escribes el del celular.
@@ -199,6 +199,16 @@ Las estimaciones son en **sesiones de trabajo** como las de estos días. Son apr
   - Modo video: busca el video oficial con las mismas reglas que Kotlin, lo baja en 480p y lo sigue al segundo de la canción, también al saltar o pausar. Los videos de YouTube vienen en DASH y se convierten a MP4 normal (sin volver a codificar) para poder saltar. Se guardan los últimos 6.
   - Canvas: la portada animada de Spotify (con tu cuenta) o de Apple Music, en bucle sobre la portada. Se puede apagar en Ajustes → "Portada animada (Canvas)". Se guardan unos 150 MB en `canvas_cache`.
   - Solo se decodifica mientras el reproductor grande está abierto. Tidal todavía no está como fuente de Canvas.
+
+### Fase 7 (en curso, 2026-12-18)
+- Actualizaciones automáticas (`crates/updater`), iguales a las de la 1.3.6: busca en GitHub a los 20 s de abrir y cada 3 horas, baja el `.msi`, comprueba su SHA-256 y lo instala sin preguntar al cerrar, o sola tras 5 minutos oculta en la bandeja sin música. Usa la misma carpeta y archivos (`%LOCALAPPDATA%\EchoMusic-updates`), así que cuando la 1.3.x se actualice a la 2.0, la 2.0 avisa "Echo Music se actualizó". Una beta también recibe betas nuevas; una versión normal, solo versiones normales. En Ajustes → Acerca de: versión, "Buscar ahora", "Reiniciar y actualizar" y los interruptores.
+- Instalador MSI (`packaging/EchoMusic.wxs`, `scripts/build-msi.ps1`, WiX 3.11): mismo código de actualización, carpeta (`%LOCALAPPDATA%\EchoMusic`) y nombre de programa (`EchoMusic.exe`) que la 1.3.x, por usuario y sin pedir permisos de administrador. Accesos en el escritorio y en el menú Inicio; el `.exe` lleva el ícono.
+- Probado en esta PC:
+  - Instalar la 1.3.6 y encima la 2.0.0-beta.1 con los mismos parámetros que usa el actualizador de la 1.3.6 (`msiexec /i … /qn`): código 0, queda un solo producto instalado y se borran los 283 archivos de la versión Kotlin.
+  - Actualización sola: la copia instalada, oculta en la bandeja y con una lista de prueba que ofrecía otra versión, la encontró y la verificó, y a los 5 minutos se cerró, la instaló (código 0) y se abrió otra vez en la bandeja.
+  - Desinstalar no deja programa, accesos ni registro, y no toca `~/.echomusic`.
+- Mediciones: instalador de **17,8 MB** (la 1.3.6 instalada ocupa ~160 MB); el programa ocupa 77 MB por el diccionario japonés. Abre en **70–160 ms** y usa **~45 MB** de RAM oculta en la bandeja (12 MB privados).
+- Falta: publicar la beta como *prerelease* para que la pruebes, y después la 2.0.0 y unir la rama a `main`. Las 1.3.x no ven las *prereleases*; solo se actualizarán cuando se publique la 2.0.0 normal.
 
 ## Qué necesitaba aprobación (aprobado)
 

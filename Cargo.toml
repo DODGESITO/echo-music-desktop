@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "2.0.0-alpha.1"
+version = "2.0.0-beta.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/DODGESITO/echo-music-desktop"
@@ -17,6 +17,7 @@ spotify = { path = "crates/spotify" }
 echofind = { path = "crates/echofind" }
 together = { path = "crates/together" }
 video = { path = "crates/video" }
+updater = { path = "crates/updater" }
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

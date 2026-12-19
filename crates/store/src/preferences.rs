@@ -74,6 +74,9 @@ pub enum Flag {
     HideVideoSongs,
     /// The animated cover (Canvas) in the expanded player.
     ShowCanvas,
+    /// Look for new versions on GitHub, and install them silently when Echo Music closes.
+    CheckUpdates,
+    AutoInstallUpdates,
 }
 
 impl Flag {
@@ -89,6 +92,8 @@ impl Flag {
             Flag::HideExplicit => "hideExplicit",
             Flag::HideVideoSongs => "hideVideoSongs",
             Flag::ShowCanvas => "showCanvas",
+            Flag::CheckUpdates => "checkUpdates",
+            Flag::AutoInstallUpdates => "autoInstallUpdates",
         }
     }
 

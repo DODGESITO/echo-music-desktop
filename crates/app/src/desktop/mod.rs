@@ -51,6 +51,12 @@ pub struct Desktop {
     discord_cleared: bool,
 }
 
+impl Desktop {
+    pub fn is_window_visible(&self) -> bool {
+        self.window_visible
+    }
+}
+
 /// Player actions from the tray, media panel, media keys and taskbar buttons.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
