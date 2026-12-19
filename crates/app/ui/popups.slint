@@ -142,44 +142,227 @@ export component MiniPlayer inherits Window {
     }
 }
 
-// Three bars that move while playing (Rust advances `beat`).
+// ---------------------------------------------------------------- dynamic island
+// Port of the Kotlin `DynamicIsland`: a black notch glued to the top edge of the screen.
+// Closed it shows the clock (or the current lyric line); with the mouse over it, it opens into
+// three pages (player, up next, controls) or the player with lyrics. Rust animates the window's
+// size and notch shape; the content of each state keeps its final size and fades in.
+
+// Four white bars that move while music plays (Rust advances `beat`).
 component WaveBars inherits Rectangle {
     in property <bool> playing;
     in property <int> beat;
     in property <length> bar-height: 12px;
-    width: 16px;
+    width: root.bar-height * 1.3;
     height: root.bar-height;
-    for i in 3: Rectangle {
-        property <float> level: root.playing ? 0.35 + 0.65 * Math.abs(Math.sin((root.beat * 47 + i * 101) * 1deg)) : 0.3;
-        x: i * 6px;
-        width: 3px;
+    for i in 4: Rectangle {
+        property <[float]> idle: [0.45, 0.8, 0.6, 0.35];
+        property <float> level: root.playing ? 0.3 + 0.7 * Math.abs(Math.sin((root.beat * 37 + i * 67) * 1deg)) : self.idle[i];
+        width: root.width / 7;
+        x: i * 2 * self.width;
         height: root.bar-height * self.level;
         y: (parent.height - self.height) / 2;
-        border-radius: 1.5px;
-        background: Theme.accent;
-        animate height { duration: 180ms; }
+        border-radius: self.width / 2;
+        background: white;
+        animate height { duration: 200ms; easing: ease-in-out; }
     }
 }
 
+// Green ring; the bright arc is the song's progress.
+component ProgressRing inherits Rectangle {
+    in property <float> progress;
+    in property <length> size: 15px;
+    property <float> p: clamp(root.progress, 0.001, 0.999);
+    width: root.size;
+    height: root.size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: #34C75959;
+        stroke-width: root.size * 0.15;
+        MoveTo { x: 50; y: 8; }
+        ArcTo { x: 50; y: 92; radius-x: 42; radius-y: 42; sweep: true; }
+        ArcTo { x: 50; y: 8; radius-x: 42; radius-y: 42; sweep: true; }
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: #34C759;
+        stroke-width: root.size * 0.15;
+        commands: "M 50 8 A 42 42 0 " + (root.p > 0.5 ? "1" : "0") + " 1 "
+            + (50 + 42 * Math.sin(root.p * 360deg)) + " " + (50 - 42 * Math.cos(root.p * 360deg));
+    }
+}
+
+// Thin white bar on a gray track: click or drag to change it.
+component ThinBar inherits Rectangle {
+    in property <float> fraction;
+    callback changed(float);
+    property <float> drag: -1;
+    property <float> shown: self.drag >= 0 ? self.drag : clamp(root.fraction, 0, 1);
+    height: 14px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: touch.has-hover ? 5px : 3px;
+        border-radius: self.height / 2;
+        background: #ffffff38;
+        animate height { duration: 120ms; }
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * root.shown;
+        height: touch.has-hover ? 5px : 3px;
+        border-radius: self.height / 2;
+        background: white;
+        animate height { duration: 120ms; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        moved => {
+            if (self.pressed) {
+                root.drag = clamp(self.mouse-x / self.width, 0, 1);
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.drag = clamp(self.mouse-x / self.width, 0, 1);
+            } else if (e.kind == PointerEventKind.up && root.drag >= 0) {
+                root.changed(root.drag);
+                root.drag = -1;
+            }
+        }
+    }
+}
+
+component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <length> icon-size: 20px;
+    in property <color> tint: white;
+    callback clicked;
+    width: root.icon-size + 10px;
+    height: root.icon-size + 10px;
+    border-radius: self.width / 2;
+    background: touch.has-hover ? #ffffff1f : transparent;
+    animate background { duration: 120ms; }
+    Icon {
+        d: root.icon;
+        size: root.icon-size;
+        tint: root.tint;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PageArrow inherits Rectangle {
+    in property <string> icon;
+    callback clicked;
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background: touch.has-hover ? #3A3A3C : #2C2C2E;
+    animate background { duration: 120ms; }
+    Icon {
+        d: root.icon;
+        size: 16px;
+        tint: #AEAEB2;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    height: 34px;
+    border-radius: 17px;
+    background: root.active ? white : (touch.has-hover ? #3A3A3C : #2C2C2E);
+    animate background { duration: 150ms; }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        padding-left: 8px;
+        padding-right: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 15px; tint: root.active ? black : white; }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? black : white;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export struct IslandSong {
+    title: string,
+    artist: string,
+    art: string,
+    index: int,
+}
+
 export component Island inherits Window {
-    title: "Echo Music";
+    title: "Echo Music • Isla dinámica";
+    icon: @image-url("../../../assets/icon.png");
     no-frame: true;
     in property <bool> on-top: true;
     always-on-top: root.on-top;
     background: #000000;
     default-font-size: 14px;
-    in property <bool> open;
+    // 0 closed, 1 closed with lyrics, 2 open, 3 open with lyrics.
+    in property <int> mode;
+    in property <int> page;
+    // Final size of the current state's body (without the shoulders) and the shoulder width.
+    in property <length> body-width: 196px;
+    in property <length> body-height: 34px;
+    in property <length> shoulder: 12px;
+    // False while the window changes size: the new content fades in after.
+    in property <bool> content-shown: true;
     in property <bool> has-song;
     in property <string> clock;
+    in property <string> date;
     in property <string> song-title;
-    in property <string> artist;
+    in property <string> subtitle;
     in property <string> art-url;
     in property <bool> playing;
     in property <bool> liked;
     in property <float> progress;
     in property <string> position-text;
-    in property <string> duration-text;
+    in property <string> remaining-text;
     in property <int> beat;
+    in property <float> volume;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <string> sleep-text;
+    in property <[IslandSong]> up-next;
+    in property <string> lyric-prev;
+    in property <string> lyric-line;
+    in property <string> lyric-next;
+    in property <int> lyric-index;
+    in property <bool> lyric-dim;
+    in property <color> cover-color: #5A0F1E;
     callback hover(bool);
     callback toggle-play;
     callback next;
@@ -187,6 +370,19 @@ export component Island inherits Window {
     callback toggle-like;
     callback open-app;
     callback seek(float);
+    callback set-page(int);
+    callback toggle-lyrics;
+    callback set-volume(float);
+    callback step-volume(float);
+    callback toggle-shuffle;
+    callback cycle-repeat;
+    callback cycle-sleep;
+    callback play-queue(int);
+
+    property <color> tint: root.mode == 3 ? root.cover-color : #000000;
+    animate tint { duration: 450ms; }
+    property <float> lyric-anim: root.lyric-index;
+    animate lyric-anim { duration: 320ms; easing: ease-out; }
 
     area := TouchArea {
         changed has-hover => { root.hover(self.has-hover); }
@@ -196,151 +392,404 @@ export component Island inherits Window {
             }
         }
     }
-    // Closed: a small pill under the top edge of the screen.
-    if !root.open: HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 14px;
-        spacing: 8px;
-        if root.has-song: VerticalLayout {
-            alignment: center;
-            Artwork {
-                width: 22px;
-                height: 22px;
-                border-radius: 11px;
-                url: root.art-url;
-            }
-        }
-        Text {
-            horizontal-stretch: 1;
-            text: root.has-song ? root.song-title : root.clock;
-            color: Theme.text;
-            font-size: 12px;
-            font-weight: 600;
-            vertical-alignment: center;
-            horizontal-alignment: root.has-song ? left : center;
-            overflow: elide;
-        }
-        if root.has-song: VerticalLayout {
-            alignment: center;
-            WaveBars {
-                playing: root.playing;
-                beat: root.beat;
-            }
-        }
+    Rectangle {
+        background: @linear-gradient(180deg, #000000 0%, #000000 35%, root.tint 100%);
     }
-    // Open (mouse over it): cover, song, progress and controls.
-    if root.open: VerticalLayout {
-        padding-left: 24px;
-        padding-right: 24px;
-        padding-top: 14px;
-        padding-bottom: 14px;
-        spacing: 10px;
-        HorizontalLayout {
-            spacing: 14px;
-            Artwork {
-                width: 74px;
-                height: 74px;
-                border-radius: 14px;
-                url: root.art-url;
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.open-app(); }
-                }
+
+    body := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: root.body-width;
+        height: root.body-height;
+        opacity: 0;
+        states [
+            shown when root.content-shown: {
+                opacity: 1;
+                in { animate opacity { duration: 220ms; easing: ease-out; } }
+                out { animate opacity { duration: 60ms; } }
+            }
+        ]
+
+        // ---- closed: progress ring, clock and bars
+        if root.mode == 0: HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            VerticalLayout {
+                alignment: center;
+                ProgressRing { progress: root.has-song ? root.progress : 1; }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.clock;
+                color: white;
+                font-size: 13px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 4px;
+                WaveBars { playing: root.playing; beat: root.beat; }
+            }
+        }
+
+        // ---- closed with lyrics: the line being sung
+        if root.mode == 1: HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            VerticalLayout {
+                alignment: center;
+                Icon { d: Icons.note; size: 15px; tint: white; }
+            }
+            Text {
                 horizontal-stretch: 1;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: root.has-song ? root.song-title : "Nada sonando";
-                        color: Theme.text;
-                        font-size: 16px;
-                        font-weight: 700;
-                        overflow: elide;
-                    }
-                    WaveBars {
-                        playing: root.playing;
-                        beat: root.beat;
-                        bar-height: 10px;
-                    }
-                }
-                Text {
-                    text: root.has-song ? root.artist : root.clock;
-                    color: Theme.text-secondary;
-                    font-size: 13px;
-                    overflow: elide;
-                }
-                if root.has-song: HorizontalLayout {
-                    spacing: 8px;
-                    padding-top: 6px;
-                    Text {
-                        text: root.position-text;
-                        color: Theme.text-muted;
-                        font-size: 11px;
-                        vertical-alignment: center;
-                    }
-                    bar := Rectangle {
-                        horizontal-stretch: 1;
-                        height: 14px;
-                        Rectangle {
-                            y: (parent.height - self.height) / 2;
-                            height: 4px;
-                            border-radius: 2px;
-                            background: #ffffff26;
+                text: root.lyric-line;
+                color: root.lyric-dim ? #8E8E93 : white;
+                font-size: 12px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                opacity: 1 - 0.6 * Math.min(1, Math.abs(root.lyric-index - root.lyric-anim));
+            }
+            Rectangle { width: 15px; }
+        }
+
+        // ---- open: pages
+        if root.mode == 2: Rectangle {
+            Rectangle {
+                x: 40px;
+                y: 12px;
+                width: parent.width - 80px;
+                height: parent.height - 18px;
+
+                // Page 1: player
+                if root.page == 0: VerticalLayout {
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 14px;
+                        Artwork {
+                            width: 74px;
+                            height: 74px;
+                            border-radius: 10px;
+                            url: root.art-url;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.open-app(); }
+                            }
                         }
-                        Rectangle {
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 0px;
+                            HorizontalLayout {
+                                spacing: 7px;
+                                height: 16px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ProgressRing { size: 14px; progress: root.has-song ? root.progress : 1; }
+                                }
+                                Text { text: root.date; color: white; font-size: 12px; vertical-alignment: center; }
+                                Text { text: root.clock; color: white; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    WaveBars { playing: root.playing; beat: root.beat; bar-height: 10px; }
+                                }
+                            }
+                            Rectangle { height: 9px; }
+                            Text {
+                                text: root.has-song ? root.song-title : "Nada sonando";
+                                color: white;
+                                font-size: 15px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            if root.subtitle != "": Text {
+                                text: root.subtitle;
+                                color: #8E8E93;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 20px;
+                        Text { text: root.position-text; color: white; font-size: 12px; width: 40px; vertical-alignment: center; }
+                        ThinBar {
+                            horizontal-stretch: 1;
+                            fraction: root.progress;
+                            changed(f) => { root.seek(f); }
+                        }
+                        Text { text: root.remaining-text; color: white; font-size: 12px; width: 46px; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    Rectangle {
+                        height: 30px;
+                        RoundButton {
                             x: 0;
-                            y: (parent.height - self.height) / 2;
-                            height: 4px;
-                            width: parent.width * clamp(root.progress, 0, 1);
-                            border-radius: 2px;
-                            background: Theme.accent;
+                            icon: Icons.lyrics;
+                            tint: #D1D1D6;
+                            clicked => { root.toggle-lyrics(); }
                         }
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.seek(self.mouse-x / self.width); }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 14px;
+                            RoundButton { icon: Icons.fast-rewind; icon-size: 22px; clicked => { root.previous(); } }
+                            RoundButton { icon: root.playing ? Icons.pause : Icons.play; icon-size: 26px; clicked => { root.toggle-play(); } }
+                            RoundButton { icon: Icons.fast-forward; icon-size: 22px; clicked => { root.next(); } }
                         }
                     }
-                    Text {
-                        text: root.duration-text;
-                        color: Theme.text-muted;
-                        font-size: 11px;
+                }
+
+                // Page 2: up next
+                if root.page == 1: VerticalLayout {
+                    spacing: 0px;
+                    HorizontalLayout {
+                        spacing: 7px;
+                        height: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            ProgressRing { size: 14px; progress: root.has-song ? root.progress : 1; }
+                        }
+                        Text { text: "A continuación"; color: white; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: root.clock; color: white; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            WaveBars { playing: root.playing; beat: root.beat; bar-height: 10px; }
+                        }
+                    }
+                    Rectangle { height: 6px; }
+                    if root.up-next.length == 0: Text {
+                        text: "No hay más canciones en la cola";
+                        color: #8E8E93;
+                        font-size: 12px;
+                        horizontal-alignment: center;
                         vertical-alignment: center;
+                        height: 60px;
                     }
+                    for item in root.up-next: Rectangle {
+                        height: 34px;
+                        border-radius: 8px;
+                        background: row-touch.has-hover ? #ffffff14 : transparent;
+                        animate background { duration: 120ms; }
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Artwork { width: 28px; height: 28px; border-radius: 6px; url: item.art; }
+                            }
+                            Text {
+                                text: item.title;
+                                color: white;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                max-width: self.preferred-width;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "·  " + item.artist;
+                                color: #8E8E93;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        row-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.play-queue(item.index); }
+                        }
+                    }
+                }
+
+                // Page 3: controls
+                if root.page == 2: VerticalLayout {
+                    spacing: 0px;
+                    HorizontalLayout {
+                        spacing: 7px;
+                        height: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            ProgressRing { size: 14px; progress: root.has-song ? root.progress : 1; }
+                        }
+                        Text { text: "Controles"; color: white; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: root.clock; color: white; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            WaveBars { playing: root.playing; beat: root.beat; bar-height: 10px; }
+                        }
+                    }
+                    Rectangle { height: 12px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        RoundButton { icon: Icons.volume-down; clicked => { root.step-volume(-0.1); } }
+                        ThinBar {
+                            horizontal-stretch: 1;
+                            y: 8px;
+                            fraction: root.volume;
+                            changed(f) => { root.set-volume(f); }
+                        }
+                        RoundButton { icon: Icons.volume; clicked => { root.step-volume(0.1); } }
+                    }
+                    Rectangle { height: 12px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Chip {
+                            horizontal-stretch: 1;
+                            icon: root.liked ? Icons.favorite : Icons.favorite-border;
+                            label: "Me gusta";
+                            active: root.liked;
+                            clicked => { root.toggle-like(); }
+                        }
+                        Chip {
+                            horizontal-stretch: 1;
+                            icon: Icons.shuffle;
+                            label: "Aleatorio";
+                            active: root.shuffle;
+                            clicked => { root.toggle-shuffle(); }
+                        }
+                        Chip {
+                            horizontal-stretch: 1;
+                            icon: root.repeat == 2 ? Icons.repeat-one : Icons.repeat;
+                            label: root.repeat == 0 ? "Repetir" : (root.repeat == 1 ? "Repetir todo" : "Repetir una");
+                            active: root.repeat != 0;
+                            clicked => { root.cycle-repeat(); }
+                        }
+                        Chip {
+                            horizontal-stretch: 1;
+                            icon: Icons.timer;
+                            label: root.sleep-text != "" ? root.sleep-text : "Temporizador";
+                            active: root.sleep-text != "";
+                            clicked => { root.cycle-sleep(); }
+                        }
+                    }
+                }
+            }
+            PageArrow {
+                x: 10px;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.chevron-left;
+                clicked => { root.set-page(root.page - 1); }
+            }
+            PageArrow {
+                x: parent.width - self.width - 10px;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.chevron-right;
+                clicked => { root.set-page(root.page + 1); }
+            }
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - 10px;
+                width: self.preferred-width;
+                height: 3px;
+                spacing: 4px;
+                for i in 3: Rectangle {
+                    width: i == root.page ? 16px : 4px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: i == root.page ? white : #ffffff59;
+                    animate width, background { duration: 250ms; easing: ease-out; }
                 }
             }
         }
-        if root.has-song: HorizontalLayout {
-            alignment: center;
-            spacing: 18px;
-            IconButton {
-                icon: root.liked ? Icons.favorite : Icons.favorite-border;
-                tint: root.liked ? Theme.accent : Theme.text-secondary;
-                clicked => { root.toggle-like(); }
+
+        // ---- open with lyrics: player on the left, three lines on the right
+        if root.mode == 3: HorizontalLayout {
+            padding-left: 32px;
+            padding-right: 28px;
+            padding-top: 12px;
+            padding-bottom: 8px;
+            spacing: 26px;
+            VerticalLayout {
+                width: 400px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    Artwork {
+                        width: 66px;
+                        height: 66px;
+                        border-radius: 10px;
+                        url: root.art-url;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-app(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: root.song-title; color: white; font-size: 15px; font-weight: 700; overflow: elide; }
+                        if root.subtitle != "": Text { text: root.subtitle; color: #8E8E93; font-size: 12px; overflow: elide; }
+                    }
+                }
+                HorizontalLayout {
+                    height: 20px;
+                    Text { text: root.position-text; color: white; font-size: 12px; width: 40px; vertical-alignment: center; }
+                    ThinBar {
+                        horizontal-stretch: 1;
+                        fraction: root.progress;
+                        changed(f) => { root.seek(f); }
+                    }
+                    Text { text: root.remaining-text; color: white; font-size: 12px; width: 46px; horizontal-alignment: right; vertical-alignment: center; }
+                }
+                Rectangle {
+                    height: 30px;
+                    RoundButton {
+                        x: 0;
+                        icon: Icons.lyrics;
+                        tint: white;
+                        background: #ffffff1f;
+                        clicked => { root.toggle-lyrics(); }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        RoundButton { icon: Icons.fast-rewind; icon-size: 22px; clicked => { root.previous(); } }
+                        RoundButton { icon: root.playing ? Icons.pause : Icons.play; icon-size: 26px; clicked => { root.toggle-play(); } }
+                        RoundButton { icon: Icons.fast-forward; icon-size: 22px; clicked => { root.next(); } }
+                    }
+                }
             }
-            IconButton {
-                icon: Icons.previous;
-                tint: Theme.text;
-                clicked => { root.previous(); }
-            }
-            PlayButton {
-                size: 38px;
-                playing: root.playing;
-                clicked => { root.toggle-play(); }
-            }
-            IconButton {
-                icon: Icons.next;
-                tint: Theme.text;
-                clicked => { root.next(); }
-            }
-            IconButton {
-                icon: Icons.open-full;
-                icon-size: 18px;
-                tint: Theme.text-secondary;
-                clicked => { root.open-app(); }
+            lyrics := Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                property <float> shift: Math.min(1, Math.max(-1, root.lyric-index - root.lyric-anim));
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    y: lyrics.shift * 18px;
+                    opacity: 1 - 0.5 * Math.abs(lyrics.shift);
+                    if root.lyric-dim: Text { text: root.lyric-line; color: #8E8E93; font-size: 12px; }
+                    if !root.lyric-dim: Text {
+                        text: root.lyric-prev;
+                        color: #ffffff61;
+                        font-size: 11px;
+                        overflow: elide;
+                        min-height: 14px;
+                    }
+                    if !root.lyric-dim: Text {
+                        text: root.lyric-line;
+                        color: white;
+                        font-size: 14px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 38px;
+                        min-height: 18px;
+                    }
+                    if !root.lyric-dim: Text {
+                        text: root.lyric-next;
+                        color: #ffffff61;
+                        font-size: 11px;
+                        overflow: elide;
+                        min-height: 14px;
+                    }
+                }
             }
         }
     }

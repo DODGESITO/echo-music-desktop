@@ -1,10 +1,10 @@
 //! Win32 helpers for the small windows (mini player and island).
 
 use std::cell::Cell;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SYSTEMTIME, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateRoundRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-    SetWindowRgn,
+    CreatePolygonRgn, CreateRoundRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow, SetWindowRgn, WINDING,
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -111,6 +111,68 @@ pub fn round(hwnd: isize, width: i32, height: i32, radius: i32, top_square: bool
         let region = CreateRoundRectRgn(0, top, width + 1, height + 1, radius * 2, radius * 2);
         SetWindowRgn(hwnd as HWND, region, 1);
     }
+}
+
+/// The island's notch: flat top glued to the screen edge, concave "shoulders" flaring into the
+/// edge on both sides and rounded bottom corners (same outline as the Kotlin `IslandShape`).
+pub fn notch(hwnd: isize, width: i32, height: i32, shoulder: i32, radius: i32) {
+    let points = notch_points(width as f32, height as f32, shoulder as f32, radius as f32);
+    let points: Vec<POINT> = points
+        .iter()
+        .map(|&(x, y)| POINT {
+            x: x.round() as i32,
+            y: y.round() as i32,
+        })
+        .collect();
+    // SAFETY: `points` outlives the call; the system owns the region once it is set.
+    unsafe {
+        let region = CreatePolygonRgn(points.as_ptr(), points.len() as i32, WINDING);
+        SetWindowRgn(hwnd as HWND, region, 1);
+    }
+}
+
+/// Outline of the notch as a polygon (curves as short segments).
+pub fn notch_points(w: f32, h: f32, s: f32, r: f32) -> Vec<(f32, f32)> {
+    let r = r.min((h - s).max(0.0));
+    let mut out = Vec::with_capacity(64);
+    // Quadratic curve from `a` to `b` with control point `c`.
+    let mut quad = |a: (f32, f32), c: (f32, f32), b: (f32, f32)| {
+        const STEPS: usize = 10;
+        for i in 0..=STEPS {
+            let t = i as f32 / STEPS as f32;
+            let u = 1.0 - t;
+            out.push((
+                u * u * a.0 + 2.0 * u * t * c.0 + t * t * b.0,
+                u * u * a.1 + 2.0 * u * t * c.1 + t * t * b.1,
+            ));
+        }
+    };
+    quad((0.0, 0.0), (s, 0.0), (s, s));
+    quad((s, h - r), (s, h), (s + r, h));
+    quad((w - s - r, h), (w - s, h), (w - s, h - r));
+    quad((w - s, s), (w - s, 0.0), (w, 0.0));
+    out
+}
+
+/// "vie 18 dic 2026", local date in Spanish (the island's open card).
+pub fn date() -> String {
+    const DAYS: [&str; 7] = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+    const MONTHS: [&str; 12] = [
+        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+    ];
+    // SAFETY: `now` is the SYSTEMTIME the call fills.
+    let now = unsafe {
+        let mut now = std::mem::zeroed::<SYSTEMTIME>();
+        GetLocalTime(&mut now);
+        now
+    };
+    format!(
+        "{} {} {} {}",
+        DAYS[now.wDayOfWeek as usize % 7],
+        now.wDay,
+        MONTHS[(now.wMonth as usize).saturating_sub(1) % 12],
+        now.wYear
+    )
 }
 
 /// Width of the primary screen (physical pixels).

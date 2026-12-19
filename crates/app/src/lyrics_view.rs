@@ -24,6 +24,20 @@ pub struct LyricsState {
     translated: Vec<Option<String>>,
     translate_on: bool,
     translating: bool,
+    /// The dynamic island shows the lyrics (they are loaded even with the drawer closed).
+    pub island: bool,
+    searching: bool,
+}
+
+/// What the island shows of the lyrics at some moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IslandLyrics {
+    pub prev: String,
+    pub line: String,
+    pub next: String,
+    pub index: i32,
+    /// No lyrics (the line is a status text, shown dimmed).
+    pub dim: bool,
 }
 
 pub fn init(app: &App, ui: &AppWindow) {
@@ -126,9 +140,62 @@ pub fn shown(app: &mut App, ui: &AppWindow, open: bool) {
     }
 }
 
+/// The island's lyrics mode was turned on or off.
+pub fn island_shown(app: &mut App, ui: &AppWindow, on: bool) {
+    app.lyrics.island = on;
+    if on {
+        load(app, ui);
+    }
+}
+
+/// The previous, current and next lines at `position` (like the Kotlin island).
+pub fn island_lines(app: &App, position: Duration) -> IslandLyrics {
+    let current_song = app.queue.current().map(|s| s.video_id.as_str());
+    let lyrics = app
+        .lyrics
+        .lyrics
+        .as_ref()
+        .filter(|_| current_song == Some(app.lyrics.song_id.as_str()))
+        .filter(|l| !l.lines.is_empty());
+    let Some(lyrics) = lyrics else {
+        let loading = app.lyrics.searching || current_song != Some(app.lyrics.song_id.as_str());
+        return IslandLyrics {
+            line: if loading {
+                "Cargando letra…"
+            } else {
+                "Letra no disponible"
+            }
+            .into(),
+            index: -1,
+            dim: true,
+            ..Default::default()
+        };
+    };
+    let index = if lyrics.synced {
+        lyrics
+            .line_at(position.as_millis() as i64 + 250)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let text = |i: Option<usize>| -> String {
+        i.and_then(|i| lyrics.lines.get(i))
+            .map(|l| l.text.trim().to_string())
+            .unwrap_or_default()
+    };
+    let line = text(Some(index));
+    IslandLyrics {
+        prev: text(index.checked_sub(1)),
+        line: if line.is_empty() { "♪".into() } else { line },
+        next: text(Some(index + 1)),
+        index: index as i32,
+        dim: false,
+    }
+}
+
 /// Called when another song starts.
 pub fn song_changed(app: &mut App, ui: &AppWindow) {
-    if app.lyrics.open {
+    if app.lyrics.open || app.lyrics.island {
         load(app, ui);
     }
 }
@@ -144,6 +211,7 @@ fn load(app: &mut App, ui: &AppWindow) {
     app.lyrics.song_id = song.video_id.clone();
     clear(app, ui, "Buscando la letra…");
     app.lyrics.token += 1;
+    app.lyrics.searching = true;
     let token = app.lyrics.token;
     let client = app.lyrics_client.clone();
     thread::spawn(move || {
@@ -152,6 +220,7 @@ fn load(app: &mut App, ui: &AppWindow) {
             if app.lyrics.token != token {
                 return;
             }
+            app.lyrics.searching = false;
             match found {
                 Some(lyrics) => show(app, ui, lyrics),
                 None => clear(app, ui, "No encontramos la letra de esta canción."),

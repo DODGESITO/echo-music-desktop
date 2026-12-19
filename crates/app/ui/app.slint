@@ -1,7 +1,7 @@
 import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
 import { Tray } from "tray.slint";
-import { MiniPlayer, Island } from "popups.slint";
+import { MiniPlayer, Island, IslandSong } from "popups.slint";
 import { SongMenu, MenuEntry } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
@@ -17,7 +17,7 @@ export { WrappedArtist }
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
-export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData, Tray, MiniPlayer, Island }
+export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData, Tray, MiniPlayer, Island, IslandSong }
 
 // Pages in the sidebar, in order. SEARCH has no sidebar entry.
 export enum Page { home, explore, library, settings, search, detail, flow }

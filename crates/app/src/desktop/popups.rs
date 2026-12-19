@@ -2,21 +2,35 @@
 //! They never take the focus when they appear (see `native::adjust_attributes`).
 
 use super::native;
-use crate::{App, AppWindow, Art, Island, MiniPlayer, art, with_app};
-use slint::{ComponentHandle, PhysicalPosition, PhysicalSize, Timer};
-use std::time::Duration;
+use crate::{App, AppWindow, Art, Island, IslandSong, MiniPlayer, art, lyrics_view, with_app};
+use slint::{ComponentHandle, ModelRc, PhysicalPosition, PhysicalSize, Timer, VecModel};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 use store::Flag;
 
 /// Logical sizes, as in the Kotlin app.
 const MINI_SIZE: (f32, f32) = (380.0, 100.0);
 const MINI_RADIUS: f32 = 14.0;
 const MINI_MARGIN: f32 = 24.0;
-const ISLAND_CLOSED: (f32, f32) = (196.0, 34.0);
-const ISLAND_OPEN: (f32, f32) = (540.0, 164.0);
-const ISLAND_CLOSED_RADIUS: f32 = 17.0;
-const ISLAND_OPEN_RADIUS: f32 = 30.0;
-/// The island stays open this long after the mouse leaves it.
-const CLOSE_DELAY: Duration = Duration::from_millis(400);
+/// Island body (without the shoulders) and bottom corner radius per state: closed, closed
+/// with lyrics, open, open with lyrics. Same sizes as the Kotlin island.
+const ISLAND_BODY: [(f32, f32, f32); 4] = [
+    (196.0, 34.0, 17.0),
+    (420.0, 34.0, 17.0),
+    (540.0, 164.0, 30.0),
+    (780.0, 140.0, 30.0),
+];
+/// Width of the concave curves where the notch meets the screen edge.
+const SHOULDER: f32 = 12.0;
+/// Opens shortly after the mouse arrives and closes a moment after it leaves (no flicker
+/// on the edge); after a click that resizes it, it waits longer.
+const OPEN_DELAY: Duration = Duration::from_millis(90);
+const CLOSE_DELAY: Duration = Duration::from_millis(350);
+const HOLD_AFTER_CLICK: Duration = Duration::from_millis(1800);
+/// Length of the size animation and frame interval.
+const ANIM_TIME: Duration = Duration::from_millis(340);
+const FRAME: Duration = Duration::from_millis(15);
+const PAGES: i32 = 3;
 /// Status ticks (200 ms) between full-screen checks.
 const FULLSCREEN_EVERY: u32 = 5;
 
@@ -25,12 +39,26 @@ pub struct Popups {
     mini: Option<MiniPlayer>,
     island: Option<Island>,
     island_shown: bool,
+    island_creating: bool,
     island_open: bool,
+    island_lyrics: bool,
+    island_page: i32,
+    /// State shown (0..=3) and the size the window has now (logical body w, h, radius).
+    island_mode: usize,
+    island_now: (f32, f32, f32),
+    anim: Option<(Instant, (f32, f32, f32))>,
+    anim_timer: Option<Timer>,
+    hover_timer: Option<Timer>,
+    hold_until: Option<Instant>,
+    /// Up-next rows and lyric lines last sent, so unchanged lists are not rebuilt.
+    up_next_key: Vec<(String, usize)>,
+    lyrics_shown: lyrics_view::IslandLyrics,
+    /// Cover whose color tints the lyrics card.
+    color_of: String,
     /// Native style (no focus, rounded shape) applied; needs the window's handle, which
     /// only exists a moment after `show()`.
     island_styled: bool,
     mini_styled: bool,
-    close_timer: Option<Timer>,
     fullscreen: bool,
     tick: u32,
 }
@@ -69,7 +97,24 @@ fn hwnd_of(window: &slint::Window) -> Option<isize> {
 pub fn update_island_setting(app: &mut App, ui: &AppWindow) {
     let wanted = app.prefs.flag(Flag::DynamicIsland);
     match (&app.desktop.popups.island, wanted) {
-        (None, true) => create_island(app, ui),
+        (None, true) if !app.desktop.popups.island_creating => {
+            // Created outside `with_app`: making a window runs the other windows' pending
+            // `changed` handlers, and those call `with_app` themselves.
+            app.desktop.popups.island_creating = true;
+            let _ = slint::invoke_from_event_loop(|| {
+                let island = native::create_popup(Island::new);
+                with_app(|app, ui| {
+                    app.desktop.popups.island_creating = false;
+                    if !app.prefs.flag(Flag::DynamicIsland) || app.desktop.popups.island.is_some() {
+                        return;
+                    }
+                    match island {
+                        Ok(island) => install_island(app, ui, island),
+                        Err(e) => log::warn!("island: {e}"),
+                    }
+                });
+            });
+        }
         (Some(island), false) => {
             let _ = island.hide();
             app.desktop.popups.island = None;
@@ -79,14 +124,7 @@ pub fn update_island_setting(app: &mut App, ui: &AppWindow) {
     }
 }
 
-fn create_island(app: &mut App, ui: &AppWindow) {
-    let island = match native::create_popup(Island::new) {
-        Ok(island) => island,
-        Err(e) => {
-            log::warn!("island: {e}");
-            return;
-        }
-    };
+fn install_island(app: &mut App, ui: &AppWindow, island: Island) {
     island.global::<Art>().on_get(|url, _| art::get(&url));
     let weak = island.as_weak();
     art::add_window("island", move || {
@@ -123,11 +161,101 @@ fn create_island(app: &mut App, ui: &AppWindow) {
     island.on_hover(|inside| {
         with_app(|app, _| island_hover(app, inside));
     });
+    island.on_set_page(|page| {
+        with_app(|app, ui| {
+            app.desktop.popups.island_page = page.rem_euclid(PAGES);
+            update_island_mode(app, ui);
+        });
+    });
+    island.on_toggle_lyrics(|| {
+        with_app(|app, ui| {
+            let popups = &mut app.desktop.popups;
+            popups.island_lyrics = !popups.island_lyrics;
+            popups.island_page = 0;
+            popups.hold_until = Some(Instant::now() + HOLD_AFTER_CLICK);
+            let on = popups.island_lyrics;
+            lyrics_view::island_shown(app, ui, on);
+            update_island_mode(app, ui);
+        });
+    });
+    let main = ui.as_weak();
+    island.on_set_volume(move |v| {
+        if let Some(ui) = main.upgrade() {
+            let v = v.clamp(0.0, 1.0);
+            ui.set_volume(v);
+            ui.invoke_volume_changed(v);
+        }
+    });
+    let main = ui.as_weak();
+    island.on_step_volume(move |step| {
+        if let Some(ui) = main.upgrade() {
+            let v = (ui.get_volume() + step).clamp(0.0, 1.0);
+            ui.set_volume(v);
+            ui.invoke_volume_changed(v);
+        }
+    });
+    island.on_toggle_shuffle(with_main(|ui| ui.invoke_toggle_shuffle()));
+    island.on_cycle_repeat(with_main(|ui| ui.invoke_cycle_repeat()));
+    island.on_cycle_sleep(|| {
+        with_app(|app, ui| {
+            // Off → 15 → 30 → 60 min → off, like the Kotlin island.
+            let next = match &app.sleep {
+                None => "15",
+                Some(crate::sound::Sleep::At(at)) => {
+                    let minutes = at
+                        .saturating_duration_since(Instant::now())
+                        .as_secs()
+                        .div_ceil(60);
+                    match minutes {
+                        0..=15 => "30",
+                        16..=30 => "60",
+                        _ => "off",
+                    }
+                }
+                Some(crate::sound::Sleep::EndOfSong) => "off",
+            };
+            crate::sound::sleep_action(app, ui, next);
+        });
+    });
+    island.on_play_queue(|index| {
+        with_app(|app, ui| crate::play_list(app, ui, "queue", index.max(0) as usize));
+    });
+    let popups = &mut app.desktop.popups;
+    popups.island_mode = 0;
+    popups.island_now = ISLAND_BODY[0];
+    popups.island_page = 0;
+    match test_mode_name() {
+        Some(name) if name != "1" => {
+            popups.island_open = name.starts_with("open") || name == "queue" || name == "controls";
+            popups.island_lyrics = name.contains("lyrics");
+            popups.island_page = match name {
+                "queue" => 1,
+                "controls" => 2,
+                _ => 0,
+            };
+        }
+        _ => {}
+    }
     if test_mode_name().is_some() {
         island.set_on_top(false);
-        app.desktop.popups.island_open = test_mode_name() == Some("open");
     }
+    // ECHO_MUSIC_POPUP_TEST=anim: opens the island after a few seconds and saves every frame.
+    if test_mode_name() == Some("anim") {
+        let timer = Timer::default();
+        timer.start(slint::TimerMode::SingleShot, Duration::from_secs(8), || {
+            with_app(|app, ui| {
+                app.desktop.popups.island_open = true;
+                update_island_mode(app, ui);
+            });
+        });
+        popups.hover_timer = Some(timer);
+    }
+    let lyrics_on = popups.island_lyrics;
     app.desktop.popups.island = Some(island);
+    if lyrics_on {
+        lyrics_view::island_shown(app, ui, true);
+    }
+    update_island_mode(app, ui);
     if test_mode_name() == Some("open") {
         let _ = slint::invoke_from_event_loop(|| {
             with_app(open_mini);
@@ -137,48 +265,156 @@ fn create_island(app: &mut App, ui: &AppWindow) {
 
 fn island_hover(app: &mut App, inside: bool) {
     let popups = &mut app.desktop.popups;
-    if inside {
-        popups.close_timer = None;
-        if !popups.island_open {
-            popups.island_open = true;
-            place_island(popups);
-        }
-        return;
-    }
+    let delay = if inside {
+        OPEN_DELAY
+    } else {
+        let hold = popups.hold_until.map_or(Duration::ZERO, |t| {
+            t.saturating_duration_since(Instant::now())
+        });
+        CLOSE_DELAY.max(hold)
+    };
     let timer = Timer::default();
-    timer.start(slint::TimerMode::SingleShot, CLOSE_DELAY, || {
-        with_app(|app, _| {
-            let popups = &mut app.desktop.popups;
-            popups.close_timer = None;
-            if popups.island_open {
-                popups.island_open = false;
-                place_island(popups);
+    timer.start(slint::TimerMode::SingleShot, delay, move || {
+        with_app(|app, ui| {
+            app.desktop.popups.hover_timer = None;
+            if app.desktop.popups.island_open != inside {
+                app.desktop.popups.island_open = inside;
+                update_island_mode(app, ui);
             }
         });
     });
-    popups.close_timer = Some(timer);
+    popups.hover_timer = Some(timer);
+}
+
+/// Works out the state (closed, lyrics, open, open with lyrics) and animates to it.
+fn update_island_mode(app: &mut App, _ui: &AppWindow) {
+    let has_song = app.queue.current().is_some();
+    let popups = &mut app.desktop.popups;
+    let Some(island) = &popups.island else { return };
+    let mode = match (popups.island_open, popups.island_lyrics && has_song) {
+        (true, true) if popups.island_page == 0 => 3,
+        (true, _) => 2,
+        (false, true) => 1,
+        (false, false) => 0,
+    };
+    island.set_page(popups.island_page);
+    if mode == popups.island_mode && popups.anim.is_none() {
+        island.set_mode(mode as i32);
+        return;
+    }
+    let (w, h, _) = ISLAND_BODY[mode];
+    if mode != popups.island_mode {
+        // The new content keeps its final size and fades in while the window grows.
+        island.set_content_shown(false);
+    }
+    island.set_mode(mode as i32);
+    island.set_body_width(w);
+    island.set_body_height(h);
+    popups.island_mode = mode;
+    popups.anim = Some((Instant::now(), popups.island_now));
+    if popups.anim_timer.is_none() {
+        let timer = Timer::default();
+        timer.start(slint::TimerMode::Repeated, FRAME, || {
+            with_app(|app, _| animate_island(&mut app.desktop.popups));
+        });
+        popups.anim_timer = Some(timer);
+    }
+    animate_island(popups);
+}
+
+/// Spring-like easing (a little past the end, then back), like the Kotlin island's spring.
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0) - 1.0;
+    let c = 1.25;
+    1.0 + (c + 1.0) * t * t * t + c * t * t
+}
+
+/// One frame of the size animation.
+fn animate_island(popups: &mut Popups) {
+    let target = ISLAND_BODY[popups.island_mode];
+    let Some((start, from)) = popups.anim else {
+        popups.anim_timer = None;
+        return;
+    };
+    let t = start.elapsed().as_secs_f32() / ANIM_TIME.as_secs_f32();
+    let k = ease(t);
+    let lerp = |a: f32, b: f32| a + (b - a) * k;
+    popups.island_now = (
+        lerp(from.0, target.0),
+        lerp(from.1, target.1),
+        lerp(from.2, target.2),
+    );
+    if let Some(island) = &popups.island
+        && t >= 0.3
+    {
+        island.set_content_shown(true);
+    }
+    if t >= 1.0 {
+        popups.island_now = target;
+        popups.anim = None;
+        popups.anim_timer = None;
+    }
+    place_island(popups);
+    if test_mode_name() == Some("anim")
+        && let Some(Ok(shot)) = popups.island.as_ref().map(|i| i.window().take_snapshot())
+        && let Some(image) =
+            image::RgbaImage::from_raw(shot.width(), shot.height(), shot.as_bytes().to_vec())
+    {
+        let n = (t.min(1.0) * 100.0) as u32;
+        let _ = image.save(std::env::temp_dir().join(format!("echo-island-anim-{n:03}.png")));
+    }
 }
 
 /// Size, place (top center of the main screen) and shape the island.
 fn place_island(popups: &Popups) {
     let Some(island) = &popups.island else { return };
-    island.set_open(popups.island_open);
     let window = island.window();
     let scale = window.scale_factor();
-    let ((w, h), radius) = if popups.island_open {
-        (ISLAND_OPEN, ISLAND_OPEN_RADIUS)
-    } else {
-        (ISLAND_CLOSED, ISLAND_CLOSED_RADIUS)
-    };
-    let (w, h) = ((w * scale).round() as i32, (h * scale).round() as i32);
+    let (w, h, radius) = popups.island_now;
+    let px = |v: f32| (v * scale).round() as i32;
+    let (w, h, shoulder) = (px(w + SHOULDER * 2.0).max(1), px(h).max(1), px(SHOULDER));
+    island.set_shoulder(SHOULDER);
     window.set_size(PhysicalSize::new(w as u32, h as u32));
     window.set_position(PhysicalPosition::new(
         (native::screen_width() - w) / 2 + test_offset(),
         0,
     ));
     if let Some(hwnd) = hwnd_of(window) {
-        native::round(hwnd, w, h, (radius * scale).round() as i32, true);
+        native::notch(hwnd, w, h, shoulder, px(radius));
     }
+}
+
+/// Average of the cover's most colorful pixels, darkened to sit behind white text (the
+/// Kotlin island's `dominantColor`). None until the cover has loaded.
+fn cover_color(url: &str) -> Option<slint::Color> {
+    let pixels = art::get(url).to_rgba8()?;
+    let (w, h) = (pixels.width() as usize, pixels.height() as usize);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let data = pixels.as_slice();
+    let steps = 24;
+    let (mut r, mut g, mut b, mut weight) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for yi in 0..steps {
+        for xi in 0..steps {
+            let p = data[(yi * (h - 1) / (steps - 1)) * w + xi * (w - 1) / (steps - 1)];
+            let (pr, pg, pb) = (p.r as f64 / 255.0, p.g as f64 / 255.0, p.b as f64 / 255.0);
+            let max = pr.max(pg).max(pb);
+            let min = pr.min(pg).min(pb);
+            let saturation = if max == 0.0 { 0.0 } else { (max - min) / max };
+            let wgt = 0.05 + saturation * saturation * max;
+            r += pr * wgt;
+            g += pg * wgt;
+            b += pb * wgt;
+            weight += wgt;
+        }
+    }
+    if weight == 0.0 {
+        return None;
+    }
+    let scale = (0.55 / (r / weight).max(g / weight).max(b / weight).max(0.01)).min(1.6);
+    let c = |v: f64| ((v / weight * scale).clamp(0.0, 0.6) * 255.0).round() as u8;
+    Some(slint::Color::from_rgb_u8(c(r), c(g), c(b)))
 }
 
 // ---------------------------------------------------------------- mini player
@@ -346,7 +582,10 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
         mini.set_progress(progress);
     }
 
-    let Some(island) = &popups.island else { return };
+    if popups.island.is_none() {
+        style_mini(popups);
+        return;
+    }
     if popups.tick % FULLSCREEN_EVERY == 1 {
         popups.fullscreen = test_mode_name().is_none()
             && app.prefs.flag(Flag::IslandHideFullscreen)
@@ -354,19 +593,102 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
     }
     let has_song = song.is_some();
     let visible = !popups.fullscreen && (has_song || app.prefs.flag(Flag::IslandShowIdle));
+    let subtitle = song.map_or(String::new(), |s| {
+        let artists = s.artists.join(", ");
+        let second = s
+            .album
+            .clone()
+            .filter(|a| !a.is_empty())
+            .unwrap_or_else(|| s.title.clone());
+        [artists, second]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" - ")
+    });
+    let status = app.engine.status();
+    let duration = status
+        .duration
+        .or_else(|| song.and_then(|s| s.duration))
+        .unwrap_or_default();
+    let position = duration.mul_f32(progress.clamp(0.0, 1.0));
+    let up_next: Vec<(String, usize)> = match app.queue.index() {
+        Some(i) => (i + 1..app.queue.songs().len())
+            .take(3)
+            .map(|n| (app.queue.songs()[n].video_id.clone(), n))
+            .collect(),
+        None => Vec::new(),
+    };
+    let lyrics = if popups.island_lyrics {
+        lyrics_view::island_lines(app, status.position)
+    } else {
+        Default::default()
+    };
+    let popups = &mut app.desktop.popups;
+    let Some(island) = &popups.island else { return };
     island.set_has_song(has_song);
     island.set_clock(native::clock().into());
+    island.set_date(native::date().into());
     island.set_song_title(title.into());
-    island.set_artist(artist.as_str().into());
+    island.set_subtitle(subtitle.into());
     island.set_art_url(art_url.as_str().into());
     island.set_playing(playing);
     island.set_liked(ui.get_liked());
     island.set_progress(progress);
-    island.set_position_text(ui.get_position_text());
-    island.set_duration_text(ui.get_duration_text());
+    island.set_position_text(crate::format_time(position).into());
+    island.set_remaining_text(
+        format!("-{}", crate::format_time(duration.saturating_sub(position))).into(),
+    );
+    island.set_volume(ui.get_volume());
+    island.set_shuffle(ui.get_shuffle());
+    island.set_repeat(ui.get_repeat());
+    island.set_sleep_text(ui.get_sleep_text());
     if playing {
         island.set_beat(popups.tick as i32);
     }
+    if up_next != popups.up_next_key {
+        let rows: Vec<IslandSong> = up_next
+            .iter()
+            .filter_map(|(_, n)| {
+                let s = app.queue.songs().get(*n)?;
+                Some(IslandSong {
+                    title: s.title.as_str().into(),
+                    artist: s.artists.join(", ").into(),
+                    art: s
+                        .thumbnail
+                        .as_deref()
+                        .map(|u| art::url(u, art::ROW_PX))
+                        .unwrap_or_default()
+                        .into(),
+                    index: *n as i32,
+                })
+            })
+            .collect();
+        island.set_up_next(ModelRc::from(Rc::new(VecModel::from(rows))));
+        popups.up_next_key = up_next;
+    }
+    if lyrics != popups.lyrics_shown {
+        island.set_lyric_prev(lyrics.prev.as_str().into());
+        island.set_lyric_line(lyrics.line.as_str().into());
+        island.set_lyric_next(lyrics.next.as_str().into());
+        island.set_lyric_index(lyrics.index);
+        island.set_lyric_dim(lyrics.dim);
+        popups.lyrics_shown = lyrics;
+    }
+    if popups.color_of != art_url
+        && let Some(color) = cover_color(&art_url)
+    {
+        island.set_cover_color(color);
+        popups.color_of = art_url.clone();
+    }
+    // A song started or ended: the lyrics pill may appear or go.
+    let want_lyrics_pill = popups.island_lyrics && has_song;
+    if !popups.island_open && (popups.island_mode == 1) != want_lyrics_pill {
+        update_island_mode(app, ui);
+    }
+    let popups = &mut app.desktop.popups;
+    let Some(island) = &popups.island else { return };
+    let mut closed = false;
     if visible != popups.island_shown {
         popups.island_shown = visible;
         if visible {
@@ -376,6 +698,7 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
             }
         } else {
             let _ = island.hide();
+            closed = popups.island_open;
             popups.island_open = false;
         }
     }
@@ -390,6 +713,9 @@ pub fn sync(app: &mut App, ui: &AppWindow) {
     style_mini(popups);
     if test_mode_name().is_some() && popups.tick == 40 {
         save_snapshots(popups);
+    }
+    if closed {
+        update_island_mode(app, ui);
     }
 }
 
