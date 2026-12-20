@@ -119,7 +119,23 @@ fn refresh_tab(app: &mut App, ui: &AppWindow) {
 
 fn set_status(app: &mut App, ui: &AppWindow, text: impl Into<String>) {
     app.spotify.status = text.into();
+    ui.set_si_status(app.spotify.status.as_str().into());
     refresh_tab(app, ui);
+}
+
+/// An import stopped with a problem: shown in the tab and in the import window.
+fn import_failed(app: &mut App, ui: &AppWindow, text: impl Into<String>) {
+    set_status(app, ui, text);
+    ui.set_si_busy(false);
+    ui.set_si_error(app.spotify.status.as_str().into());
+}
+
+/// "Nueva → Importar de Spotify": the Kotlin import window.
+pub fn open_import(app: &mut App, ui: &AppWindow) {
+    ui.set_si_busy(app.spotify.busy);
+    ui.set_si_status(SharedString::new());
+    ui.set_si_error(SharedString::new());
+    ui.set_si_open(true);
 }
 
 pub fn sign_in(app: &mut App, ui: &AppWindow) {
@@ -318,7 +334,7 @@ pub fn import_link(app: &mut App, ui: &AppWindow, text: &str) {
         return;
     }
     let Some(id) = spotify::embed::playlist_id(text) else {
-        set_status(
+        import_failed(
             app,
             ui,
             "Enlace de Spotify no válido. Debe ser como https://open.spotify.com/playlist/…",
@@ -328,6 +344,8 @@ pub fn import_link(app: &mut App, ui: &AppWindow, text: &str) {
     let yt = app.yt.clone();
     let hide_explicit = app.prefs.flag(Flag::HideExplicit);
     app.spotify.busy = true;
+    ui.set_si_busy(true);
+    ui.set_si_error(SharedString::new());
     set_status(app, ui, "Consultando la playlist de Spotify…");
     std::thread::spawn(move || {
         let (title, author, image, result) = match spotify::embed::fetch(&id) {
@@ -443,7 +461,7 @@ fn finish(
     app.spotify.busy = false;
     let (songs, wanted) = match result {
         Ok((songs, _)) if songs.is_empty() => {
-            set_status(
+            import_failed(
                 app,
                 ui,
                 "No se encontró ninguna de las canciones en YouTube Music.",
@@ -452,12 +470,12 @@ fn finish(
         }
         Ok(found) => found,
         Err(message) => {
-            set_status(app, ui, message);
+            import_failed(app, ui, message);
             return;
         }
     };
     let Some(playlists) = app.playlists.as_mut() else {
-        set_status(app, ui, "No se pudieron guardar las playlists.");
+        import_failed(app, ui, "No se pudieron guardar las playlists.");
         return;
     };
     let mut extra = serde_json::Map::new();
@@ -474,9 +492,11 @@ fn finish(
         extra,
     };
     if let Err(e) = playlists.save_playlist(playlist) {
-        set_status(app, ui, format!("No se pudo guardar la playlist: {e}"));
+        import_failed(app, ui, format!("No se pudo guardar la playlist: {e}"));
         return;
     }
+    ui.set_si_busy(false);
+    ui.set_si_open(false);
     let message = format!(
         "\"{title}\": {} de {wanted} canciones encontradas en YouTube Music",
         songs.len()

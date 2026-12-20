@@ -1,67 +1,7 @@
 // Echo Find: what song is playing nearby (port of the Kotlin EchoFindModal, same layout).
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { SongRow, Artwork, Icon, IconButton, ModalHeader, MonoLabel } from "widgets.slint";
-
-// Rounded button: accent (filled) or outlined, like Kotlin's Button / OutlinedButton.
-component ActionButton inherits Rectangle {
-    in property <string> text;
-    in property <string> icon;
-    in property <bool> primary;
-    callback clicked;
-    height: 38px;
-    width: row.preferred-width;
-    border-radius: 10px;
-    background: root.primary ? (touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent) : (touch.has-hover ? Theme.surface : transparent);
-    border-width: root.primary ? 0px : 1px;
-    border-color: Theme.border;
-    animate background { duration: 140ms; easing: ease-out; }
-    row := HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 18px;
-        spacing: 6px;
-        if root.icon != "": Icon {
-            d: root.icon;
-            size: 17px;
-            tint: #FFFFFF;
-            y: (parent.height - self.height) / 2;
-        }
-        Text {
-            text: root.text;
-            color: #FFFFFF;
-            font-size: 13px;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-// Plain text button (Kotlin TextButton).
-component LinkButton inherits Rectangle {
-    in property <string> text;
-    in property <color> tint: Theme.accent;
-    callback clicked;
-    height: 34px;
-    width: label.preferred-width + 24px;
-    border-radius: 10px;
-    background: touch.has-hover ? Theme.surface : transparent;
-    label := Text {
-        text: root.text;
-        color: root.tint;
-        font-size: 13px;
-        font-weight: 600;
-        vertical-alignment: center;
-        horizontal-alignment: center;
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
+import { SongRow, Artwork, Icon, IconButton, ModalHeader, MonoLabel, TextButton, ActionButton } from "widgets.slint";
 
 export component EchoFindDialog inherits Rectangle {
     // 0 ready, 1 listening, 2 identifying, 3 found, 4 not found, 5 failed.
@@ -166,7 +106,7 @@ export component EchoFindDialog inherits Rectangle {
                 if root.state >= 4: HorizontalLayout {
                     alignment: center;
                     padding-top: 10px;
-                    LinkButton {
+                    TextButton {
                         text: "Intentar de nuevo";
                         clicked => { root.listen(); }
                     }
@@ -226,7 +166,7 @@ export component EchoFindDialog inherits Rectangle {
                 Rectangle { height: 6px; }
                 HorizontalLayout {
                     alignment: center;
-                    LinkButton {
+                    TextButton {
                         text: "Reconocer otra";
                         tint: Theme.text-secondary;
                         clicked => { root.listen(); }

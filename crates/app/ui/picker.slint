@@ -1,0 +1,186 @@
+// "Agregar a playlist" and "Nueva playlist" (Kotlin AddToPlaylistModal / CreatePlaylistModal).
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Artwork, Icon, ModalHeader, TextField, TextButton, ActionButton } from "widgets.slint";
+
+export struct PickerRow {
+    title: string,
+    subtitle: string,
+    art-url: string,
+    // The song is already in it.
+    checked: bool,
+}
+
+component PickerItem inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> art-url;
+    in property <string> icon;
+    in property <bool> checked;
+    callback clicked;
+    height: 64px;
+    border-radius: 12px;
+    background: touch.has-hover && !root.checked ? Theme.surface.brighter(0.25) : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border.with-alpha(0.6);
+    touch := TouchArea {
+        enabled: !root.checked;
+        mouse-cursor: root.checked ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        if root.icon != "": Rectangle {
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            background: Theme.surface-elevated;
+            Icon {
+                d: root.icon;
+                size: 22px;
+                tint: Theme.accent;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        if root.icon == "": Artwork {
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            url: root.art-url;
+            placeholder: Icons.queue;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.checked: VerticalLayout {
+            alignment: center;
+            Icon {
+                d: Icons.check;
+                size: 18px;
+                tint: Theme.accent;
+            }
+        }
+    }
+}
+
+export component PlaylistPicker inherits Rectangle {
+    // Empty when creating an empty playlist from Biblioteca.
+    in property <string> song;
+    in property <[PickerRow]> rows;
+    callback pick(int);
+    callback create(string);
+    callback close;
+    property <bool> creating: root.song == "";
+    property <string> name;
+
+    background: #000000b3;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    Rectangle {
+        width: min(460px, root.width - 32px);
+        height: min(root.height - 48px, box.preferred-height);
+        border-radius: 20px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 22px;
+            spacing: 0px;
+            ModalHeader {
+                title: root.song == "" ? "NUEVA PLAYLIST" : "AGREGAR A PLAYLIST";
+                close => { root.close(); }
+            }
+            Text {
+                text: root.song == "" ? "Se guarda en este equipo" : root.song;
+                color: Theme.text-secondary;
+                font-size: 14px;
+                overflow: elide;
+            }
+            Rectangle { height: 16px; }
+            if root.creating: VerticalLayout {
+                spacing: 16px;
+                field := TextField {
+                    placeholder: "Nombre de la playlist";
+                    edited(t) => { root.name = t; }
+                    accepted(t) => {
+                        if (t != "") {
+                            root.create(t);
+                        }
+                    }
+                    init => { self.focus-input(); }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    TextButton {
+                        text: "Cancelar";
+                        tint: Theme.text-secondary;
+                        clicked => {
+                            if (root.song == "") {
+                                root.close();
+                            } else {
+                                root.creating = false;
+                            }
+                        }
+                    }
+                    ActionButton {
+                        text: root.song == "" ? "Crear" : "Crear y agregar";
+                        primary: true;
+                        enabled: root.name != "";
+                        clicked => { root.create(root.name); }
+                    }
+                }
+            }
+            if !root.creating: VerticalLayout {
+                spacing: 10px;
+                PickerItem {
+                    title: "Nueva playlist";
+                    subtitle: "Crear una lista local con esta canción";
+                    icon: Icons.add;
+                    clicked => {
+                        root.name = "";
+                        root.creating = true;
+                    }
+                }
+                if root.rows.length == 0: Text {
+                    text: "Todavía no tienes playlists.";
+                    color: Theme.text-muted;
+                    font-size: 14px;
+                }
+                if root.rows.length > 0: ListView {
+                    height: min(root.rows.length * 70px, 380px);
+                    for row[i] in root.rows: VerticalLayout {
+                        padding-bottom: 6px;
+                        PickerItem {
+                            title: row.title;
+                            subtitle: row.subtitle;
+                            art-url: row.art-url;
+                            checked: row.checked;
+                            clicked => { root.pick(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

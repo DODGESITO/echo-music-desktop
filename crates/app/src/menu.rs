@@ -128,8 +128,8 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
             return;
         }
         "lib-spotify" => {
-            ui.set_library_tab(5);
-            show_library(app, ui);
+            app.menu = None;
+            crate::spotify_view::open_import(app, ui);
             return;
         }
         "eq" => {
@@ -261,7 +261,7 @@ fn remove_from_playlist(app: &mut App, ui: &AppWindow, song: &Song) {
 }
 
 /// Playlists a song can be added to: local ones, and the user's YouTube Music ones when signed in.
-fn editable(app: &App) -> Vec<(String, String)> {
+fn editable(app: &App) -> Vec<&store::UserPlaylist> {
     let signed_in = app.account.is_some();
     app.playlists
         .as_ref()
@@ -271,7 +271,6 @@ fn editable(app: &App) -> Vec<(String, String)> {
                 .filter(|p| {
                     p.source_type == "LOCAL" || (signed_in && p.source_type == "YOUTUBE_MUSIC")
                 })
-                .map(|p| (p.id.clone(), p.title.clone()))
                 .collect()
         })
         .unwrap_or_default()
@@ -279,10 +278,29 @@ fn editable(app: &App) -> Vec<(String, String)> {
 
 fn open_picker(app: &mut App, ui: &AppWindow, song: &Song) {
     let playlists = editable(app);
-    let names: Vec<SharedString> = playlists.iter().map(|(_, t)| t.as_str().into()).collect();
-    app.picker_ids = playlists.into_iter().map(|(id, _)| id).collect();
-    ui.set_picker_song(format!("{} · {}", song.title, song.artists.join(", ")).into());
-    ui.set_picker_names(ModelRc::new(VecModel::from(names)));
+    // Like the Kotlin window: cover, "source • N canciones" and a check if it is already there.
+    let rows: Vec<crate::PickerRow> = playlists
+        .iter()
+        .map(|p| crate::PickerRow {
+            title: p.title.as_str().into(),
+            subtitle: format!(
+                "{} • {}",
+                crate::source_name(&p.source_type),
+                crate::songs_count(p.saved_songs.len())
+            )
+            .into(),
+            art_url: p
+                .cover()
+                .map(|u| crate::art::url(u, crate::art::ROW_PX))
+                .unwrap_or_default()
+                .into(),
+            checked: p.saved_songs.iter().any(|s| s.id == song.video_id),
+        })
+        .collect();
+    let ids = playlists.iter().map(|p| p.id.clone()).collect();
+    app.picker_ids = ids;
+    ui.set_picker_song(format!("{} • {}", song.title, song.artists.join(", ")).into());
+    ui.set_picker_names(ModelRc::new(VecModel::from(rows)));
     ui.set_picker_open(true);
 }
 

@@ -63,6 +63,8 @@ pub fn show_account(app: &App, ui: &AppWindow) {
     match &app.account {
         Some(account) => {
             ui.set_account_state(SIGNED_IN);
+            // Signed in: the sign-in window has done its job.
+            ui.set_login_open(false);
             ui.set_account_name(account.name.as_str().into());
             ui.set_account_email(account.email.clone().unwrap_or_default().into());
             ui.set_account_avatar(account.avatar_url.clone().unwrap_or_default().into());

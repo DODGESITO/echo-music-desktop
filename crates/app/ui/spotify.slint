@@ -1,6 +1,6 @@
 import { LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { PillButton, Artwork, IconButton } from "widgets.slint";
+import { PillButton, Artwork, IconButton, Icon, ModalHeader, MonoLabel, TextButton } from "widgets.slint";
 
 export struct SpotifyItem {
     title: string,
@@ -210,5 +210,233 @@ export component SpotifyPanel inherits VerticalLayout {
     }
     if root.state != 2: Rectangle {
         vertical-stretch: 1;
+    }
+}
+
+// "Importar Playlist desde Spotify" (Kotlin SpotifyImportModal, Spotify green).
+export component SpotifyImportDialog inherits Rectangle {
+    in property <bool> busy;
+    in property <string> status;
+    in property <string> error;
+    callback import-link(string);
+    callback close;
+    property <color> green: #1DB954;
+    property <string> link;
+
+    background: #000000bf;
+    TouchArea {
+        clicked => {
+            if (!root.busy) {
+                root.close();
+            }
+        }
+    }
+    Rectangle {
+        width: min(600px, root.width - 32px);
+        height: min(box.preferred-height, root.height - 32px);
+        border-radius: 22px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 28px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 10px;
+                height: 32px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.green;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: "SPOTIFY • IMPORTADOR DIRECTO";
+                    color: root.green;
+                    font-size: 11px;
+                    font-family: "Consolas";
+                    font-weight: 700;
+                    letter-spacing: 2px;
+                    vertical-alignment: center;
+                }
+                if !root.busy: IconButton {
+                    icon: Icons.close;
+                    icon-size: 20px;
+                    tint: Theme.text-muted;
+                    clicked => { root.close(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Importar Playlist desde Spotify";
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Ingresa el enlace público de cualquier playlist de Spotify. Las pistas se buscan una por una en YouTube Music.";
+                    color: Theme.text-secondary;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                MonoLabel { text: "ENLACE DE LA PLAYLIST"; }
+                Rectangle {
+                    height: 50px;
+                    border-radius: 12px;
+                    background: Theme.surface;
+                    border-width: input.has-focus ? 2px : 1px;
+                    border-color: input.has-focus ? root.green : Theme.border;
+                    opacity: root.busy ? 0.6 : 1;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                d: Icons.link;
+                                size: 18px;
+                                tint: root.link != "" ? root.green : Theme.text-muted;
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            Text {
+                                visible: input.text == "";
+                                width: 100%;
+                                height: 100%;
+                                text: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M...";
+                                color: Theme.text-muted;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            input := TextInput {
+                                width: 100%;
+                                height: 100%;
+                                enabled: !root.busy;
+                                single-line: true;
+                                color: Theme.text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                selection-background-color: root.green.with-alpha(0.4);
+                                edited => { root.link = self.text; }
+                                accepted => {
+                                    if (self.text != "") {
+                                        root.import-link(self.text);
+                                    }
+                                }
+                                init => { self.focus(); }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.busy: Rectangle {
+                border-radius: 12px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: root.green.with-alpha(0.4);
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 12px;
+                                height: 12px;
+                                border-radius: 6px;
+                                background: root.green;
+                                opacity: 0.55 + 0.45 * sin(animation-tick() / 1ms * 0.36deg);
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.status != "" ? root.status : "Procesando canciones...";
+                            color: Theme.text;
+                            font-size: 14px;
+                            font-weight: 500;
+                            wrap: word-wrap;
+                        }
+                    }
+                    // Indeterminate bar: a green piece sliding across.
+                    Rectangle {
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.border;
+                        clip: true;
+                        Rectangle {
+                            property <float> t: mod(animation-tick() / 1ms, 1400) / 1400;
+                            width: parent.width * 0.35;
+                            x: (parent.width * 1.35) * self.t - self.width;
+                            border-radius: 2px;
+                            background: root.green;
+                        }
+                    }
+                }
+            }
+            if root.error != "": Text {
+                text: root.error;
+                color: Theme.accent;
+                font-size: 13px;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 12px;
+                TextButton {
+                    text: "Cancelar";
+                    tint: Theme.text-secondary;
+                    enabled: !root.busy;
+                    clicked => { root.close(); }
+                }
+                Rectangle {
+                    property <bool> on: root.link != "" && !root.busy;
+                    height: 40px;
+                    width: go-row.preferred-width;
+                    border-radius: 10px;
+                    background: self.on ? (go.has-hover ? root.green.brighter(0.1) : root.green) : root.green.with-alpha(0.4);
+                    go-row := HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                d: Icons.download;
+                                size: 16px;
+                                tint: #FFFFFF;
+                            }
+                        }
+                        Text {
+                            text: "Importar Playlist";
+                            color: #FFFFFF;
+                            font-size: 14px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                    }
+                    go := TouchArea {
+                        enabled: parent.on;
+                        mouse-cursor: parent.on ? pointer : default;
+                        clicked => { root.import-link(root.link); }
+                    }
+                }
+            }
+        }
     }
 }

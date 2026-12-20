@@ -1,7 +1,7 @@
 // "Escuchar juntos" (port of the Kotlin ListenTogetherModal).
-import { ScrollView, LineEdit, ListView } from "std-widgets.slint";
+import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { PillButton, Chip, Icon, IconButton, Switch } from "widgets.slint";
+import { PillButton, Chip, Icon, IconButton, Switch, TextField } from "widgets.slint";
 
 export struct TogetherPerson {
     id: string,
@@ -19,13 +19,17 @@ export struct TogetherChat {
 component Heading inherits Text {
     color: Theme.text-muted;
     font-size: 11px;
+    font-family: "Consolas";
     font-weight: 700;
     letter-spacing: 1.5px;
 }
 
+// Kotlin cards: elevated surface, border, 16 px corners.
 component Card inherits Rectangle {
-    border-radius: 12px;
-    background: Theme.surface;
+    border-radius: 16px;
+    background: Theme.surface-elevated;
+    border-width: 1px;
+    border-color: Theme.border;
 }
 
 export component TogetherDialog inherits Rectangle {
@@ -52,62 +56,153 @@ export component TogetherDialog inherits Rectangle {
     callback settings-changed;
     callback close;
 
-    background: #000000a0;
+    background: #000000b3;
     TouchArea {
         clicked => { root.close(); }
     }
     Rectangle {
-        width: min(560px, root.width - 40px);
-        height: min(root.height - 40px, 700px);
-        border-radius: 14px;
-        background: Theme.surface-elevated;
+        width: min(680px, root.width - 32px);
+        height: min(root.height - 32px, 760px);
+        border-radius: 20px;
+        background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
+        clip: true;
         TouchArea { }
         VerticalLayout {
-            padding: 22px;
-            spacing: 12px;
+            padding: 24px;
+            spacing: 16px;
             HorizontalLayout {
-                spacing: 10px;
-                Icon {
-                    d: Icons.person;
-                    tint: Theme.accent;
-                    size: 22px;
-                    y: (parent.height - self.height) / 2;
+                spacing: 12px;
+                vertical-stretch: 0;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 38px;
+                        height: 38px;
+                        border-radius: 19px;
+                        background: Theme.accent;
+                        Icon {
+                            d: Icons.headphones;
+                            tint: #FFFFFF;
+                            size: 20px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Text {
-                        text: "ESCUCHAR JUNTOS";
-                        color: Theme.text;
-                        font-size: 16px;
-                        font-weight: 700;
-                        letter-spacing: 1.5px;
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Text {
+                            text: "ESCUCHAR JUNTOS";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 900;
+                            letter-spacing: 1.5px;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Theme.accent;
+                            }
+                        }
                     }
                     Text {
                         text: "Sincroniza en tiempo real con Celular, PC o Bot de Discord";
                         color: Theme.text-secondary;
-                        font-size: 12px;
+                        font-size: 11px;
+                        overflow: elide;
                     }
                 }
-                IconButton {
-                    icon: Icons.close;
-                    clicked => { root.close(); }
+                // Connection badge, like the Kotlin header.
+                VerticalLayout {
+                    alignment: center;
+                    badge-box := Rectangle {
+                        property <color> tone: root.state == 2 ? #4CAF50 : root.state == 1 ? #FFB300 : Theme.text-muted;
+                        height: 24px;
+                        width: badge.preferred-width;
+                        border-radius: 8px;
+                        background: self.tone.with-alpha(0.15);
+                        border-width: 1px;
+                        border-color: self.tone.with-alpha(0.4);
+                        badge := HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: badge-box.tone;
+                                }
+                            }
+                            Text {
+                                text: root.state == 2 ? "Conectado" : root.state == 1 ? "Conectando..." : "Desconectado";
+                                color: badge-box.tone;
+                                font-size: 10px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 16px;
+                        background: close-touch.has-hover ? Theme.border : Theme.surface-elevated;
+                        Icon {
+                            d: Icons.close;
+                            size: 18px;
+                            tint: Theme.text-secondary;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.close(); }
+                        }
+                    }
                 }
             }
-            if root.status != "": Text {
-                text: root.status;
-                color: Theme.accent;
-                font-size: 13px;
-                wrap: word-wrap;
+            if root.status != "": Rectangle {
+                border-radius: 10px;
+                background: #E53935.with-alpha(0.15);
+                border-width: 1px;
+                border-color: #E53935.with-alpha(0.4);
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    Text {
+                        text: root.status;
+                        color: #FF8A80;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
             }
             if root.state != 2: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     spacing: 12px;
                     Heading { text: "TU NOMBRE / APODO"; }
-                    LineEdit {
+                    TextField {
                         text <=> root.username;
+                        placeholder: "Tu nombre";
                         enabled: root.state == 0;
                     }
                     Heading { text: "SERVIDOR WEBSOCKET"; }
@@ -127,7 +222,7 @@ export component TogetherDialog inherits Rectangle {
                     Card {
                         height: create-box.preferred-height;
                         create-box := VerticalLayout {
-                            padding: 16px;
+                            padding: 18px;
                             spacing: 8px;
                             Text {
                                 text: "Crear una Sala";
@@ -159,7 +254,7 @@ export component TogetherDialog inherits Rectangle {
                     Card {
                         height: join-box.preferred-height;
                         join-box := VerticalLayout {
-                            padding: 16px;
+                            padding: 18px;
                             spacing: 8px;
                             Text {
                                 text: "Unirse a una Sala";
@@ -175,9 +270,9 @@ export component TogetherDialog inherits Rectangle {
                             }
                             HorizontalLayout {
                                 spacing: 10px;
-                                code-input := LineEdit {
+                                code-input := TextField {
                                     horizontal-stretch: 1;
-                                    placeholder-text: "Ej. X7K9M2";
+                                    placeholder: "Ej. X7K9M2";
                                     enabled: root.state == 0;
                                     accepted => { root.join(self.text); }
                                 }
@@ -348,9 +443,9 @@ export component TogetherDialog inherits Rectangle {
             }
             if root.state == 2 && root.chat-enabled: HorizontalLayout {
                 spacing: 10px;
-                chat-input := LineEdit {
+                chat-input := TextField {
                     horizontal-stretch: 1;
-                    placeholder-text: "Escribe un mensaje...";
+                    placeholder: "Escribe un mensaje...";
                     accepted => {
                         root.send-chat(self.text);
                         self.text = "";

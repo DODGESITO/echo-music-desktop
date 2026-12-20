@@ -874,3 +874,114 @@ export component MonoLabel inherits Text {
     font-weight: 700;
     letter-spacing: 1px;
 }
+
+// Outlined text field (Kotlin OutlinedTextField in the app colors).
+export component TextField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> multiline;
+    in property <bool> enabled: true;
+    callback accepted(string);
+    callback edited(string);
+    public function focus-input() {
+        input.focus();
+    }
+    height: root.multiline ? max(72px, input.preferred-height + 28px) : 48px;
+    border-radius: 6px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    opacity: root.enabled ? 1 : 0.6;
+    Text {
+        visible: input.text == "";
+        x: 16px;
+        y: root.multiline ? 14px : 0px;
+        width: parent.width - 32px;
+        height: root.multiline ? self.preferred-height : parent.height;
+        text: root.placeholder;
+        color: Theme.text-muted;
+        font-size: 14px;
+        vertical-alignment: root.multiline ? top : center;
+        wrap: word-wrap;
+    }
+    input := TextInput {
+        x: 16px;
+        y: root.multiline ? 14px : 0px;
+        width: parent.width - 32px;
+        height: root.multiline ? parent.height - 28px : parent.height;
+        enabled: root.enabled;
+        color: Theme.text;
+        font-size: 14px;
+        single-line: !root.multiline;
+        wrap: root.multiline ? word-wrap : no-wrap;
+        vertical-alignment: root.multiline ? top : center;
+        selection-background-color: Theme.accent.with-alpha(0.4);
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+    }
+}
+
+// Plain text button (Kotlin TextButton).
+export component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.accent;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 38px;
+    width: label.preferred-width + 24px;
+    border-radius: 19px;
+    background: touch.has-hover && root.enabled ? root.tint.with-alpha(0.1) : transparent;
+    label := Text {
+        text: root.text;
+        color: root.enabled ? root.tint : Theme.text-muted;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Rounded button: accent (filled) or outlined, like Kotlin's Button / OutlinedButton.
+export component ActionButton inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    callback clicked;
+    height: 38px;
+    width: row.preferred-width;
+    border-radius: 10px;
+    background: root.primary ? (touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent) : (touch.has-hover ? Theme.surface : transparent);
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.border;
+    animate background { duration: 140ms; easing: ease-out; }
+    row := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 18px;
+        spacing: 6px;
+        if root.icon != "": Icon {
+            d: root.icon;
+            size: 17px;
+            tint: #FFFFFF;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: #FFFFFF;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    opacity: root.enabled ? 1 : 0.4;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+

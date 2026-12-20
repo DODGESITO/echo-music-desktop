@@ -5,15 +5,18 @@ import { MiniPlayer, Island, IslandSong } from "popups.slint";
 import { SongMenu, MenuEntry, EmptyState, PillTab } from "widgets.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
+import { YouTubeLoginDialog } from "youtube_login.slint";
+import { PlaylistPicker, PickerRow } from "picker.slint";
 import { WrappedArtist, WrappedDialog } from "wrapped.slint";
 import { CommentItem, CommentsPanel } from "comments.slint";
 import { FlowPage } from "flow.slint";
-import { SpotifyPanel, SpotifyItem } from "spotify.slint";
+import { SpotifyPanel, SpotifyItem, SpotifyImportDialog } from "spotify.slint";
 import { EchoFindDialog } from "echofind.slint";
 import { TogetherDialog, TogetherPerson, TogetherChat } from "together.slint";
 import { NowPlayingView } from "nowplaying.slint";
 import { AiDialog } from "ai.slint";
 export { WrappedArtist }
+export { PickerRow }
 import { Theme, Icons, Player, Art } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
@@ -1325,7 +1328,7 @@ export component AppWindow inherits Window {
     callback menu-action(string);
     in-out property <bool> picker-open;
     in property <string> picker-song;
-    in property <[string]> picker-names;
+    in property <[PickerRow]> picker-names;
     callback picker-pick(int);
     callback picker-create(string);
     // Biblioteca: counts of each tab, and its buttons ("new" opens the Nueva menu).
@@ -1420,6 +1423,13 @@ export component AppWindow inherits Window {
     callback sp-open(int);
     callback sp-refresh(int);
     callback sp-import(string);
+    // "Nueva → Importar de Spotify" window.
+    in-out property <bool> si-open;
+    // "Conectar cuenta de Google / YouTube Music" window.
+    in-out property <bool> login-open;
+    in property <bool> si-busy;
+    in property <string> si-status;
+    in property <string> si-error;
     // Music Flow
     in property <bool> flow-has-item;
     in property <string> flow-title;
@@ -1578,6 +1588,10 @@ export component AppWindow inherits Window {
                     root.eq-open = false;
                 } else if (root.picker-open) {
                     root.picker-open = false;
+                } else if (root.login-open) {
+                    root.login-open = false;
+                } else if (root.si-open && !root.si-busy) {
+                    root.si-open = false;
                 } else if (root.menu-open) {
                     root.menu-open = false;
                 } else if (root.np-open) {
@@ -1653,8 +1667,12 @@ export component AppWindow inherits Window {
                     together => { root.lt-show(); }
                     wrapped => { root.show-wrapped(); }
                     account => {
-                        root.settings-tab = 0;
-                        root.page = Page.settings;
+                        if (root.account-state == 2) {
+                            root.settings-tab = 0;
+                            root.page = Page.settings;
+                        } else {
+                            root.login-open = true;
+                        }
                     }
                     account-name: root.account-name;
                     account-avatar: root.account-avatar;
@@ -1844,7 +1862,7 @@ export component AppWindow inherits Window {
                                         if (root.account-state == 2) {
                                             root.sync-now();
                                         } else {
-                                            root.page = Page.settings;
+                                            root.login-open = true;
                                         }
                                     }
                                 }
@@ -1925,7 +1943,7 @@ export component AppWindow inherits Window {
                                 title: "Conecta tu cuenta de YouTube Music";
                                 text: "Aquí aparecen los " + (root.library-tab == 6 ? "álbumes" : "artistas") + " que guardaste en tu biblioteca de YouTube Music.";
                                 button: "Conectar YouTube Music";
-                                action => { root.page = Page.settings; }
+                                action => { root.login-open = true; }
                             }
                             if root.library-tab >= 6 && root.library-cards-state == 1: EmptyState {
                                 vertical-stretch: 1;
@@ -2453,119 +2471,28 @@ export component AppWindow inherits Window {
         reset => { root.wrapped-reset(); }
         close => { root.wrapped-open = false; keys.focus(); }
     }
-    if root.picker-open: Rectangle {
-        background: #000000a0;
-        TouchArea {
-            clicked => { root.picker-open = false; }
-        }
-        Rectangle {
-            width: 380px;
-            height: min(root.height - 80px, dialog.preferred-height);
-            border-radius: 14px;
-            background: Theme.surface-elevated;
-            border-width: 1px;
-            border-color: Theme.border;
-            TouchArea { }
-            dialog := VerticalLayout {
-                padding: 18px;
-                spacing: 10px;
-                Text {
-                    text: root.picker-song == "" ? "Nueva playlist" : "Añadir a una playlist";
-                    color: Theme.text;
-                    font-size: 17px;
-                    font-weight: 700;
-                }
-                if root.picker-song != "": Text {
-                    text: root.picker-song;
-                    color: Theme.text-secondary;
-                    font-size: 12px;
-                    overflow: elide;
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle {
-                        height: 40px;
-                        horizontal-stretch: 1;
-                        border-radius: 10px;
-                        background: Theme.surface;
-                        border-width: 1px;
-                        border-color: new-name.has-focus ? Theme.accent.with-alpha(0.7) : Theme.border;
-                        new-name := TextInput {
-                            x: 12px;
-                            width: parent.width - 24px;
-                            height: 100%;
-                            single-line: true;
-                            color: Theme.text;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                            accepted => {
-                                if (self.text != "") {
-                                    root.picker-create(self.text);
-                                    self.text = "";
-                                }
-                            }
-                        }
-                        if new-name.text == "": Text {
-                            x: 12px;
-                            text: "Nueva playlist…";
-                            color: Theme.text-muted;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                        }
-                    }
-                    PillButton {
-                        text: "Crear";
-                        icon: "";
-                        primary: true;
-                        horizontal-stretch: 0;
-                        clicked => {
-                            root.picker-create(new-name.text);
-                            new-name.text = "";
-                        }
-                    }
-                }
-                if root.picker-song != "" && root.picker-names.length == 0: Text {
-                    text: "Aún no tienes playlists que se puedan editar. Crea una arriba.";
-                    color: Theme.text-secondary;
-                    font-size: 13px;
-                    wrap: word-wrap;
-                }
-                ListView {
-                    height: min(root.picker-names.length * 42px, 360px);
-                    for name[i] in root.picker-names: Rectangle {
-                        height: 42px;
-                        border-radius: 8px;
-                        background: pt.has-hover ? #ffffff12 : transparent;
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            spacing: 12px;
-                            VerticalLayout {
-                                alignment: center;
-                                Icon { d: Icons.queue; size: 18px; tint: Theme.text-secondary; }
-                            }
-                            Text {
-                                text: name;
-                                color: Theme.text;
-                                font-size: 14px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                        }
-                        pt := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.picker-pick(i); }
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    PillButton {
-                        text: "Cerrar";
-                        icon: "";
-                        clicked => { root.picker-open = false; }
-                    }
-                }
-            }
-        }
+    if root.login-open: YouTubeLoginDialog {
+        state: root.account-state;
+        status: root.account-status;
+        can-browser: root.can-browser-login;
+        syncing: root.syncing;
+        login-browser => { root.login-browser(); }
+        login-cancel => { root.login-cancel(); }
+        login-cookie(c) => { root.login-cookie(c); }
+        close => { root.login-open = false; keys.focus(); }
+    }
+    if root.si-open: SpotifyImportDialog {
+        busy: root.si-busy;
+        status: root.si-status;
+        error: root.si-error;
+        import-link(t) => { root.sp-import(t); }
+        close => { root.si-open = false; keys.focus(); }
+    }
+    if root.picker-open: PlaylistPicker {
+        song: root.picker-song;
+        rows: root.picker-names;
+        pick(i) => { root.picker-pick(i); }
+        create(name) => { root.picker-create(name); }
+        close => { root.picker-open = false; keys.focus(); }
     }
 }

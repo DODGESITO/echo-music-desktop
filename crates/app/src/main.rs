@@ -387,7 +387,7 @@ fn main() {
         }
     }
     // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
-    // page:settings, page:library/N, dialog:eq|echofind|wrapped) opens that page on start.
+    // page:settings, page:library/N, dialog:eq|echofind|wrapped|ai|spotify|login|newlist|together) opens that page on start.
     if let Ok(spec) = std::env::var("ECHO_MUSIC_OPEN") {
         with_app(|app, ui| open_spec(app, ui, &spec));
     }
@@ -967,6 +967,11 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
                 "eq" => sound::show_equalizer(app, ui),
                 "echofind" => echofind_view::open(app, ui),
                 "wrapped" => scrobble::show_wrapped(app, ui),
+                "ai" => ui.set_ai_mode(0),
+                "spotify" => spotify_view::open_import(app, ui),
+                "login" => ui.set_login_open(true),
+                "newlist" => menu::action(app, ui, "lib-new-empty"),
+                "together" => together_view::open(app, ui),
                 _ => {}
             }
             return;
