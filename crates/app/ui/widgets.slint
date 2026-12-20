@@ -829,3 +829,48 @@ export component EmptyState inherits VerticalLayout {
     // A bit more room below, so it sits slightly above the middle.
     Rectangle { vertical-stretch: 1.6; }
 }
+
+// Top row of a Kotlin-style modal: dot, monospace title, anything extra, close button.
+export component ModalHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <bool> dot-on: true;
+    callback close;
+    vertical-stretch: 0;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.dot-on ? Theme.accent : Theme.text-muted;
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.title;
+        color: Theme.text-secondary;
+        font-size: 11px;
+        font-family: "Consolas";
+        font-weight: 700;
+        letter-spacing: 2px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    @children
+    IconButton {
+        icon: Icons.close;
+        icon-size: 20px;
+        tint: Theme.text-muted;
+        clicked => { root.close(); }
+    }
+}
+
+// Small monospace caption above a group (Kotlin's "PREAJUSTES" style).
+export component MonoLabel inherits Text {
+    color: Theme.text-muted;
+    font-size: 11px;
+    font-family: "Consolas";
+    font-weight: 700;
+    letter-spacing: 1px;
+}

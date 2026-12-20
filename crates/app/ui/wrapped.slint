@@ -1,6 +1,6 @@
-// Echo Wrapped: listening statistics kept on this PC (port of the Kotlin StatsModal).
-import { Theme } from "theme.slint";
-import { PillButton, SongItem, SongRow } from "widgets.slint";
+// Echo Wrapped: listening statistics kept on this PC (port of the Kotlin StatsModal, same layout).
+import { Theme, Icons } from "theme.slint";
+import { SongRow, Artwork, Icon, IconButton, ModalHeader } from "widgets.slint";
 
 export struct WrappedArtist {
     name: string,
@@ -9,24 +9,88 @@ export struct WrappedArtist {
     share: float,
 }
 
-component Figure inherits Rectangle {
+// One of the four figures at the top (Kotlin MetricCard).
+component MetricCard inherits Rectangle {
+    in property <string> title;
     in property <string> value;
-    in property <string> label;
-    border-radius: 12px;
+    in property <string> subtitle;
+    in property <string> icon;
+    border-radius: 16px;
     background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
     VerticalLayout {
-        padding: 12px;
-        spacing: 2px;
+        padding: 14px;
+        spacing: 0px;
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                color: Theme.text-muted;
+                font-size: 10px;
+                font-family: "Consolas";
+                font-weight: 700;
+                letter-spacing: 1px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Icon {
+                d: root.icon;
+                size: 16px;
+                tint: Theme.accent;
+            }
+        }
+        Rectangle { height: 10px; }
         Text {
             text: root.value;
             color: Theme.text;
-            font-size: 22px;
-            font-weight: 700;
+            font-size: 24px;
+            font-family: "Consolas";
+            font-weight: 900;
+            overflow: elide;
         }
+        Rectangle { height: 2px; }
         Text {
-            text: root.label;
+            text: root.subtitle;
             color: Theme.text-secondary;
-            font-size: 12px;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+}
+
+// Section title with an accent icon.
+component SectionTitle inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    spacing: 8px;
+    Icon {
+        d: root.icon;
+        size: 18px;
+        tint: Theme.accent;
+    }
+    Text {
+        text: root.text;
+        color: Theme.text-secondary;
+        font-size: 11px;
+        font-family: "Consolas";
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        vertical-alignment: center;
+    }
+}
+
+component EmptyNote inherits Rectangle {
+    in property <string> text;
+    border-radius: 12px;
+    background: Theme.surface;
+    VerticalLayout {
+        padding: 16px;
+        Text {
+            text: root.text;
+            color: Theme.text-secondary;
+            font-size: 13px;
+            wrap: word-wrap;
         }
     }
 }
@@ -45,125 +109,253 @@ export component WrappedDialog inherits Rectangle {
     callback close;
     property <bool> armed;
 
-    background: #000000a0;
+    background: #000000d1;
     TouchArea {
         clicked => { root.close(); }
     }
     Rectangle {
-        width: min(640px, root.width - 40px);
-        height: min(root.height - 40px, 620px);
-        border-radius: 14px;
+        width: min(860px, root.width - 32px);
+        height: root.height * 0.88;
+        border-radius: 24px;
         background: Theme.surface-elevated;
         border-width: 1px;
         border-color: Theme.border;
+        clip: true;
         TouchArea { }
         VerticalLayout {
-            padding: 20px;
-            spacing: 14px;
-            VerticalLayout {
-                spacing: 2px;
-                Text {
-                    text: "Echo Wrapped";
-                    color: Theme.text;
-                    font-size: 20px;
-                    font-weight: 800;
-                }
-                Text {
-                    text: "Lo que escuchaste en esta PC. Se guarda solo aquí.";
-                    color: Theme.text-secondary;
-                    font-size: 12px;
-                }
-            }
-            HorizontalLayout {
-                spacing: 10px;
-                Figure { horizontal-stretch: 1; value: root.minutes; label: "minutos · " + root.hours; }
-                Figure { horizontal-stretch: 1; value: root.plays; label: "reproducciones"; }
-                Figure { horizontal-stretch: 1; value: root.songs; label: "canciones"; }
-                Figure { horizontal-stretch: 1; value: root.artists; label: "artistas"; }
-                Figure { horizontal-stretch: 1; value: root.streak; label: "seguidos"; }
+            padding: 26px;
+            spacing: 18px;
+            ModalHeader {
+                title: "ECHO WRAPPED • ESTADÍSTICAS DEL SISTEMA";
+                close => { root.close(); }
             }
             Flickable {
                 vertical-stretch: 1;
                 viewport-height: lists.preferred-height;
                 lists := VerticalLayout {
                     width: parent.width;
-                    spacing: 8px;
-                    Text {
-                        text: "TUS ARTISTAS";
-                        color: Theme.text-muted;
-                        font-size: 11px;
-                        font-weight: 700;
-                        letter-spacing: 1px;
-                    }
-                    if root.top-artists.length == 0: Text {
-                        text: "Aún no hay escuchas. Las canciones cuentan al terminar.";
-                        color: Theme.text-secondary;
-                        wrap: word-wrap;
-                    }
-                    for artist[i] in root.top-artists: VerticalLayout {
+                    spacing: 22px;
+                    VerticalLayout {
                         spacing: 4px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text {
-                                text: (i + 1) + ". " + artist.name;
-                                color: Theme.text;
-                                font-size: 14px;
-                                horizontal-stretch: 1;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: artist.minutes;
-                                color: Theme.text-secondary;
-                                font-size: 12px;
-                            }
+                        Text {
+                            text: "Tu Resumen Musical";
+                            color: Theme.text;
+                            font-size: 28px;
+                            font-weight: 900;
                         }
-                        Rectangle {
-                            height: 6px;
-                            border-radius: 3px;
+                        Text {
+                            text: "Lo que escuchaste en Echo Music. Se guarda solo en esta PC.";
+                            color: Theme.text-secondary;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        MetricCard {
+                            horizontal-stretch: 1;
+                            title: "TIEMPO ESCUCHADO";
+                            value: root.hours;
+                            subtitle: root.minutes + " minutos totales";
+                            icon: Icons.access-time;
+                        }
+                        MetricCard {
+                            horizontal-stretch: 1;
+                            title: "REPRODUCCIONES";
+                            value: root.plays;
+                            subtitle: "Pistas escuchadas";
+                            icon: Icons.play-circle;
+                        }
+                        MetricCard {
+                            horizontal-stretch: 1;
+                            title: "CANCIONES ÚNICAS";
+                            value: root.songs;
+                            subtitle: root.artists + " artistas";
+                            icon: Icons.note;
+                        }
+                        MetricCard {
+                            horizontal-stretch: 1;
+                            title: "RACHA DIARIA";
+                            value: root.streak;
+                            subtitle: "Días consecutivos";
+                            icon: Icons.fire;
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 12px;
+                        SectionTitle {
+                            icon: Icons.person;
+                            text: "TOP 5 ARTISTAS MÁS ESCUCHADOS";
+                        }
+                        if root.top-artists.length == 0: EmptyNote {
+                            text: "Aún no hay reproducciones registradas. ¡Empieza a escuchar música para ver tus estadísticas!";
+                        }
+                        for artist[i] in root.top-artists: Rectangle {
+                            border-radius: 12px;
                             background: Theme.surface;
-                            Rectangle {
-                                x: 0;
-                                width: parent.width * max(0.02, artist.share);
-                                border-radius: 3px;
-                                background: Theme.accent;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    Text {
+                                        width: 30px;
+                                        text: "#" + (i + 1);
+                                        color: i == 0 ? Theme.accent : Theme.text-muted;
+                                        font-size: 11px;
+                                        font-family: "Consolas";
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: artist.name;
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 700;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: artist.minutes;
+                                        color: Theme.text-secondary;
+                                        font-size: 12px;
+                                        font-family: "Consolas";
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: Theme.surface-elevated;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * max(0.02, min(1, artist.share));
+                                        border-radius: 3px;
+                                        background: i == 0 ? Theme.accent : Theme.text-secondary;
+                                    }
+                                }
                             }
                         }
                     }
-                    Rectangle { height: 6px; }
-                    if root.top-songs.length > 0: Text {
-                        text: "TUS CANCIONES";
-                        color: Theme.text-muted;
-                        font-size: 11px;
-                        font-weight: 700;
-                        letter-spacing: 1px;
-                    }
-                    for song[i] in root.top-songs: SongItem {
-                        song: song;
-                        number: i + 1;
-                        has-menu: false;
-                        clicked => { root.play-song(i); }
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: end;
-                // Asks twice: the statistics can't be brought back.
-                PillButton {
-                    text: root.armed ? "Sí, borrar todo" : "Borrar estadísticas";
-                    clicked => {
-                        if root.armed {
-                            root.armed = false;
-                            root.reset();
-                        } else {
-                            root.armed = true;
+                    VerticalLayout {
+                        spacing: 12px;
+                        SectionTitle {
+                            icon: Icons.trending-up;
+                            text: "TUS CANCIONES MÁS REPRODUCIDAS";
+                        }
+                        if root.top-songs.length == 0: EmptyNote {
+                            text: "Sin canciones en el ranking todavía.";
+                        }
+                        for song[i] in root.top-songs: Rectangle {
+                            height: 70px;
+                            border-radius: 12px;
+                            background: song-touch.has-hover ? Theme.surface.brighter(0.25) : Theme.surface;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            song-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.play-song(i); }
+                            }
+                            HorizontalLayout {
+                                padding: 12px;
+                                spacing: 0px;
+                                Text {
+                                    width: 32px;
+                                    text: (i < 9 ? "0" : "") + (i + 1);
+                                    color: i == 0 ? Theme.accent : Theme.text-muted;
+                                    font-size: 12px;
+                                    font-family: "Consolas";
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                Artwork {
+                                    width: 46px;
+                                    height: 46px;
+                                    border-radius: 8px;
+                                    url: song.art-url;
+                                }
+                                Rectangle { width: 14px; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text {
+                                        text: song.title;
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 700;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: song.subtitle;
+                                        color: Theme.text-secondary;
+                                        font-size: 12px;
+                                        overflow: elide;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        height: 24px;
+                                        width: reps.preferred-width + 20px;
+                                        border-radius: 8px;
+                                        background: Theme.surface-elevated;
+                                        reps := Text {
+                                            text: song.duration;
+                                            color: Theme.text-muted;
+                                            font-size: 11px;
+                                            font-family: "Consolas";
+                                            vertical-alignment: center;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                                Rectangle { width: 10px; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconButton {
+                                        icon: Icons.play;
+                                        icon-size: 20px;
+                                        tint: Theme.text;
+                                        clicked => { root.play-song(i); }
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                PillButton {
-                    text: "Cerrar";
-                    primary: true;
-                    clicked => { root.close(); }
+                    // Asks twice: the statistics can't be brought back.
+                    HorizontalLayout {
+                        alignment: end;
+                        padding-bottom: 8px;
+                        Rectangle {
+                            height: 32px;
+                            width: reset-text.preferred-width + 28px;
+                            border-radius: 10px;
+                            background: reset-touch.has-hover ? Theme.surface : transparent;
+                            border-width: 1px;
+                            border-color: root.armed ? Theme.accent : Theme.border;
+                            reset-text := Text {
+                                text: root.armed ? "Sí, borrar todo" : "Borrar estadísticas";
+                                color: root.armed ? Theme.accent : Theme.text-secondary;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                            reset-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if root.armed {
+                                        root.armed = false;
+                                        root.reset();
+                                    } else {
+                                        root.armed = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

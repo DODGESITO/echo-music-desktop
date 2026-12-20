@@ -162,9 +162,19 @@ pub fn play_found(app: &mut App, ui: &AppWindow) {
 }
 
 pub fn search_found(app: &mut App, ui: &AppWindow) {
-    let Some(song) = app.echofind.found.clone() else {
-        return;
-    };
+    if let Some(song) = app.echofind.found.clone() {
+        search_song(app, ui, song);
+    }
+}
+
+pub fn search_history(app: &mut App, ui: &AppWindow, index: usize) {
+    if let Some(song) = history(app).list().get(index).cloned() {
+        search_song(app, ui, song);
+    }
+}
+
+/// Closes Echo Find and searches YouTube Music for the song.
+fn search_song(app: &mut App, ui: &AppWindow, song: RecognizedSong) {
     close(app, ui);
     let query = format!("{} {}", song.title, song.artist);
     ui.set_query(query.as_str().into());

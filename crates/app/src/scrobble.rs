@@ -283,10 +283,7 @@ pub fn show_wrapped(app: &mut App, ui: &AppWindow) {
     ui.set_wr_plays(summary.total_plays.to_string().into());
     ui.set_wr_songs(summary.unique_songs.to_string().into());
     ui.set_wr_artists(summary.unique_artists.to_string().into());
-    ui.set_wr_streak(match summary.streak_days {
-        1 => "1 día".into(),
-        n => format!("{n} días").into(),
-    });
+    ui.set_wr_streak(format!("{} d", summary.streak_days).into());
     let artists: Vec<crate::WrappedArtist> = summary
         .top_artists
         .iter()
@@ -304,10 +301,8 @@ pub fn show_wrapped(app: &mut App, ui: &AppWindow) {
             video_id: song.song_id.as_str().into(),
             title: song.title.as_str().into(),
             subtitle: song.artist.as_str().into(),
-            duration: match count {
-                1 => "1 vez".into(),
-                n => format!("{n} veces").into(),
-            },
+            // Shown as the "N reps" badge, like the Kotlin app.
+            duration: format!("{count} reps").into(),
             art_url: if song.thumbnail.is_empty() {
                 Default::default()
             } else {

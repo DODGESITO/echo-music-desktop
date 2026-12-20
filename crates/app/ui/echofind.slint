@@ -1,7 +1,67 @@
-// Echo Find: what song is playing nearby (port of the Kotlin EchoFindModal).
+// Echo Find: what song is playing nearby (port of the Kotlin EchoFindModal, same layout).
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { PillButton, SongItem, SongRow, Artwork, Icon, IconButton } from "widgets.slint";
+import { SongRow, Artwork, Icon, IconButton, ModalHeader, MonoLabel } from "widgets.slint";
+
+// Rounded button: accent (filled) or outlined, like Kotlin's Button / OutlinedButton.
+component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    callback clicked;
+    height: 38px;
+    width: row.preferred-width;
+    border-radius: 10px;
+    background: root.primary ? (touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent) : (touch.has-hover ? Theme.surface : transparent);
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.border;
+    animate background { duration: 140ms; easing: ease-out; }
+    row := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 18px;
+        spacing: 6px;
+        if root.icon != "": Icon {
+            d: root.icon;
+            size: 17px;
+            tint: #FFFFFF;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: #FFFFFF;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Plain text button (Kotlin TextButton).
+component LinkButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.accent;
+    callback clicked;
+    height: 34px;
+    width: label.preferred-width + 24px;
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.surface : transparent;
+    label := Text {
+        text: root.text;
+        color: root.tint;
+        font-size: 13px;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
 
 export component EchoFindDialog inherits Rectangle {
     // 0 ready, 1 listening, 2 identifying, 3 found, 4 not found, 5 failed.
@@ -18,177 +78,230 @@ export component EchoFindDialog inherits Rectangle {
     callback play-found;
     callback search-found;
     callback play-history(int);
+    callback search-history(int);
     callback remove-history(int);
+    property <bool> busy: root.state == 1 || root.state == 2;
+    property <bool> show-history: !self.busy && root.history.length > 0;
 
-    background: #000000a0;
+    background: #000000bf;
     TouchArea {
         clicked => { root.close(); }
     }
     Rectangle {
-        width: min(520px, root.width - 40px);
-        height: min(root.height - 40px, 640px);
-        border-radius: 14px;
+        width: min(440px, root.width - 32px);
+        height: min(box.preferred-height, root.height - 32px);
+        border-radius: 22px;
         background: Theme.surface-elevated;
         border-width: 1px;
         border-color: Theme.border;
+        clip: true;
         TouchArea { }
-        VerticalLayout {
-            padding: 22px;
-            spacing: 14px;
-            HorizontalLayout {
-                spacing: 10px;
-                Icon {
-                    d: Icons.equalizer;
-                    tint: Theme.accent;
-                    size: 22px;
-                    y: (parent.height - self.height) / 2;
-                }
-                Text {
-                    text: "ECHO FIND";
-                    color: Theme.text;
-                    font-size: 16px;
-                    font-weight: 700;
-                    letter-spacing: 1.5px;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                }
-                IconButton {
-                    icon: Icons.close;
-                    clicked => { root.close(); }
-                }
+        box := VerticalLayout {
+            padding: 24px;
+            spacing: 0px;
+            ModalHeader {
+                title: "ECHO FIND";
+                close => { root.close(); }
             }
+            Rectangle { height: 16px; }
             // The big round button and what is happening.
             if root.state != 3: VerticalLayout {
-                spacing: 14px;
                 alignment: center;
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 120px;
-                        height: 120px;
-                        border-radius: 60px;
-                        background: root.state == 1 || root.state == 2 ? Theme.accent.with-alpha(0.25) : touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent;
-                        // Grows while listening.
+                        width: 136px;
+                        height: 136px;
                         Rectangle {
-                            width: root.state == 1 ? 120px * (0.55 + 0.45 * root.progress) : 0px;
+                            // Pulses while listening, like the Kotlin button.
+                            property <float> pulse: root.state == 1 ? 1.06 + 0.06 * sin(animation-tick() / 1ms * 0.257deg) : 1;
+                            width: 120px * self.pulse;
                             height: self.width;
-                            border-radius: self.width / 2;
-                            background: Theme.accent;
-                        }
-                        Icon {
-                            d: Icons.equalizer;
-                            size: 52px;
-                            tint: #FFFFFF;
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
-                        }
-                        touch := TouchArea {
-                            enabled: root.state != 1 && root.state != 2;
-                            mouse-cursor: pointer;
-                            clicked => { root.listen(); }
+                            border-radius: self.width / 2;
+                            background: root.busy ? Theme.accent : touch.has-hover ? Theme.accent : Theme.accent.with-alpha(0.85);
+                            Icon {
+                                d: Icons.mic;
+                                size: 52px;
+                                tint: #FFFFFF;
+                                opacity: root.state == 2 ? 0.55 : 1;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            touch := TouchArea {
+                                enabled: !root.busy;
+                                mouse-cursor: root.busy ? default : pointer;
+                                clicked => { root.listen(); }
+                            }
                         }
                     }
                 }
+                Rectangle { height: 10px; }
                 Text {
                     horizontal-alignment: center;
                     wrap: word-wrap;
-                    color: root.state >= 4 ? Theme.accent : Theme.text-secondary;
+                    font-size: 14px;
+                    color: root.state == 5 ? Theme.accent : Theme.text-secondary;
                     text: root.state == 1 ? "Escuchando..."
                         : root.state == 2 ? "Identificando la canción..."
                         : root.state == 4 ? "No se encontró la canción. Acércala al micrófono y vuelve a intentarlo."
                         : root.state == 5 ? root.message
                         : "Pon la canción cerca del micrófono y pulsa el botón.";
                 }
+                if root.state == 1: VerticalLayout {
+                    padding-top: 14px;
+                    Rectangle {
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.border;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * max(0, min(1, root.progress));
+                            border-radius: 2px;
+                            background: Theme.accent;
+                        }
+                    }
+                }
                 if root.state >= 4: HorizontalLayout {
                     alignment: center;
-                    PillButton {
+                    padding-top: 10px;
+                    LinkButton {
                         text: "Intentar de nuevo";
-                        icon: Icons.refresh;
                         clicked => { root.listen(); }
                     }
                 }
             }
-            if root.state == 3: HorizontalLayout {
-                spacing: 16px;
-                Artwork {
-                    width: 120px;
-                    height: 120px;
-                    border-radius: 10px;
-                    url: root.found-art;
-                }
-                VerticalLayout {
+            if root.state == 3: VerticalLayout {
+                alignment: center;
+                spacing: 0px;
+                HorizontalLayout {
                     alignment: center;
-                    spacing: 4px;
-                    Text {
-                        text: root.found-title;
-                        color: Theme.text;
-                        font-size: 20px;
-                        font-weight: 700;
-                        wrap: word-wrap;
+                    Artwork {
+                        width: 180px;
+                        height: 180px;
+                        border-radius: 16px;
+                        url: root.found-art;
                     }
-                    Text {
-                        text: root.found-artist;
-                        color: Theme.text-secondary;
-                        wrap: word-wrap;
+                }
+                Rectangle { height: 16px; }
+                Text {
+                    text: root.found-title;
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 900;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.found-artist;
+                    color: Theme.accent;
+                    font-size: 15px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                if root.found-album != "": Text {
+                    text: root.found-album;
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    overflow: elide;
+                    horizontal-alignment: center;
+                }
+                Rectangle { height: 20px; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    ActionButton {
+                        text: "Reproducir";
+                        icon: Icons.play;
+                        primary: true;
+                        clicked => { root.play-found(); }
                     }
-                    if root.found-album != "": Text {
-                        text: root.found-album;
-                        color: Theme.text-muted;
-                        font-size: 12px;
-                        overflow: elide;
+                    ActionButton {
+                        text: "Buscar";
+                        icon: Icons.search;
+                        clicked => { root.search-found(); }
+                    }
+                }
+                Rectangle { height: 6px; }
+                HorizontalLayout {
+                    alignment: center;
+                    LinkButton {
+                        text: "Reconocer otra";
+                        tint: Theme.text-secondary;
+                        clicked => { root.listen(); }
                     }
                 }
             }
-            if root.state == 3: HorizontalLayout {
-                spacing: 10px;
-                alignment: start;
-                PillButton {
-                    text: "Reproducir";
-                    icon: Icons.play;
-                    primary: true;
-                    clicked => { root.play-found(); }
-                }
-                PillButton {
-                    text: "Buscar";
-                    icon: Icons.search;
-                    clicked => { root.search-found(); }
-                }
-                PillButton {
-                    text: "Reconocer otra";
-                    icon: Icons.refresh;
-                    clicked => { root.listen(); }
-                }
-            }
-            if root.history.length > 0: Text {
-                text: "HISTORIAL (" + root.history.length + ")";
-                color: Theme.text-muted;
-                font-size: 11px;
-                font-weight: 700;
-                letter-spacing: 1.5px;
-            }
-            if root.history.length > 0: ListView {
-                vertical-stretch: 1;
-                for song[i] in root.history: HorizontalLayout {
-                    SongItem {
-                        song: song;
-                        show-number: false;
-                        has-menu: false;
-                        horizontal-stretch: 1;
-                        clicked => { root.play-history(i); }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            icon: Icons.close;
-                            icon-size: 18px;
-                            tint: Theme.text-muted;
-                            clicked => { root.remove-history(i); }
+            if root.show-history: VerticalLayout {
+                padding-top: 18px;
+                spacing: 8px;
+                MonoLabel { text: "HISTORIAL (" + root.history.length + ")"; }
+                ListView {
+                    height: min(240px, root.history.length * 62px);
+                    for song[i] in root.history: VerticalLayout {
+                        padding-bottom: 6px;
+                        Rectangle {
+                            height: 56px;
+                            border-radius: 10px;
+                            background: row-touch.has-hover ? Theme.surface.brighter(0.25) : Theme.surface;
+                            row-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.play-history(i); }
+                            }
+                            HorizontalLayout {
+                                padding: 8px;
+                                spacing: 10px;
+                                Artwork {
+                                    width: 40px;
+                                    height: 40px;
+                                    border-radius: 6px;
+                                    url: song.art-url;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 1px;
+                                    Text {
+                                        text: song.title;
+                                        color: Theme.text;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: song.subtitle;
+                                        color: Theme.text-secondary;
+                                        font-size: 11px;
+                                        overflow: elide;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconButton {
+                                        width: 30px;
+                                        height: 30px;
+                                        icon: Icons.search;
+                                        icon-size: 16px;
+                                        tint: Theme.text-muted;
+                                        clicked => { root.search-history(i); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconButton {
+                                        width: 30px;
+                                        height: 30px;
+                                        icon: Icons.close;
+                                        icon-size: 16px;
+                                        tint: Theme.text-muted;
+                                        clicked => { root.remove-history(i); }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
-            if root.history.length == 0: Rectangle {
-                vertical-stretch: 1;
             }
         }
     }

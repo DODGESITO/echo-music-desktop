@@ -1404,6 +1404,7 @@ export component AppWindow inherits Window {
     callback ef-search-found;
     callback ef-play-history(int);
     callback ef-remove-history(int);
+    callback ef-search-history(int);
     // Library > Spotify (0 signed out, 1 signing in, 2 signed in).
     in property <int> sp-state;
     in property <string> sp-name;
@@ -2423,6 +2424,7 @@ export component AppWindow inherits Window {
         search-found => { root.ef-search-found(); }
         play-history(i) => { root.ef-play-history(i); }
         remove-history(i) => { root.ef-remove-history(i); }
+        search-history(i) => { root.ef-search-history(i); }
     }
     if root.ai-mode >= 0: AiDialog {
         mode: root.ai-mode;
