@@ -225,6 +225,16 @@ fn play(app: &mut App, ui: &AppWindow, song: RecognizedSong) {
     });
 }
 
+/// Songs in the Echo Find history (Ajustes → Privacidad).
+pub fn history_len(app: &mut App) -> usize {
+    history(app).list().len()
+}
+
+/// "Historial de Echo Find" → Borrar.
+pub fn clear_history(app: &mut App) -> std::io::Result<()> {
+    history(app).clear()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

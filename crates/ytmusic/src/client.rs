@@ -110,7 +110,7 @@ pub fn http_agent() -> ureq::Agent {
 /// YouTube Music client. Safe to share between threads.
 pub struct YtMusic {
     pub(crate) agent: ureq::Agent,
-    locale: Locale,
+    locale: Mutex<Locale>,
     visitor_data: Mutex<Option<String>>,
     /// `Cookie` header of a signed-in YouTube Music session.
     cookie: Mutex<Option<String>>,
@@ -120,10 +120,19 @@ impl YtMusic {
     pub fn new(agent: ureq::Agent, locale: Locale) -> Self {
         YtMusic {
             agent,
-            locale,
+            locale: Mutex::new(locale),
             visitor_data: Mutex::new(None),
             cookie: Mutex::new(None),
         }
+    }
+
+    /// Language and country of the content YouTube Music returns ("Idioma/País del contenido").
+    pub fn set_locale(&self, locale: Locale) {
+        *self.locale.lock().unwrap() = locale;
+    }
+
+    fn locale(&self) -> Locale {
+        self.locale.lock().unwrap().clone()
     }
 
     /// Signs in with a YouTube Music cookie (`None` signs out).
@@ -152,6 +161,11 @@ impl YtMusic {
     }
 
     /// Drops the guest session so the next request gets a new one.
+    /// True once YouTube gave this session a visitor id.
+    pub fn has_visitor_data(&self) -> bool {
+        self.visitor_data.lock().unwrap().is_some()
+    }
+
     pub fn reset_visitor_data(&self) {
         *self.visitor_data.lock().unwrap() = None;
     }
@@ -210,10 +224,10 @@ impl YtMusic {
             .header("X-YouTube-Client-Version", client.version)
             .header("X-Origin", ORIGIN_MUSIC)
             .header("Referer", "https://music.youtube.com/")
-            .header(
-                "Accept-Language",
-                format!("{},{};q=0.9,en;q=0.8", self.locale.hl, self.locale.gl),
-            );
+            .header("Accept-Language", {
+                let l = self.locale();
+                format!("{},{};q=0.9,en;q=0.8", l.hl, l.gl)
+            });
         // VISIONOS needs the visitor id too, or it answers without formats.
         if let Some(v) = &visitor {
             request = request.header("X-Goog-Visitor-Id", v);
@@ -279,11 +293,12 @@ impl YtMusic {
     }
 
     fn context(&self, client: &ClientInfo, visitor: Option<&str>) -> Value {
+        let locale = self.locale();
         let mut c = json!({
             "clientName": client.name,
             "clientVersion": client.version,
-            "gl": self.locale.gl,
-            "hl": self.locale.hl,
+            "gl": locale.gl,
+            "hl": locale.hl,
         });
         let optional = [
             ("osName", client.os_name),

@@ -64,7 +64,7 @@ pub fn init(app: &mut App, ui: &AppWindow) {
             },
         );
     }
-    ui.set_upd_version(format!("Echo Music {VERSION}").into());
+    ui.set_upd_version(VERSION.into());
     ui.set_upd_can_auto(can_auto_install());
     show_settings(app, ui);
     if let Some(f) = updates.last_failure(VERSION) {

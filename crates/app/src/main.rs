@@ -21,6 +21,7 @@ mod offline;
 mod playlist_edit;
 mod queue;
 mod scrobble;
+mod settings_view;
 mod sound;
 mod sponsor;
 mod spotify_view;
@@ -39,8 +40,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
-use store::{Library, Playlists, Preferences, RepeatMode, SavedSong, SessionArtist, SessionSong};
-use ytmusic::{Item, ItemKind, Locale, Shelf, Song, YtMusic, http_agent};
+use store::{
+    Flag, Library, Playlists, Preferences, RepeatMode, SavedSong, SessionArtist, SessionSong,
+};
+use ytmusic::{Item, ItemKind, Shelf, Song, YtMusic, http_agent};
 
 slint::include_modules!();
 
@@ -118,6 +121,11 @@ struct App {
     shuffle: bool,
     /// The queue is a radio or a single song: keep it going with related songs at the end.
     autoplay: bool,
+    /// "Radio Infinita (Automix)" and "Resplandor Ambiental": on until turned off, like Kotlin.
+    automix: bool,
+    ambient_glow: bool,
+    #[cfg(windows)]
+    headphones: desktop::headphones::Paused,
     radio_loading: Option<String>,
     /// Saved position to resume from when the restored song is first played.
     resume: Option<Duration>,
@@ -206,7 +214,6 @@ fn main() {
     {
         log::warn!("window backend: {e}");
     }
-    let locale = Locale::from_tag(&sys_locale::get_locale().unwrap_or_else(|| "es-US".into()));
     let agent = http_agent();
     let engine = match AudioEngine::new(agent.clone()) {
         Ok(engine) => Arc::new(engine),
@@ -215,12 +222,12 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let yt = Arc::new(YtMusic::new(agent.clone(), locale));
     let dir = store::data_dir();
     let prefs = Preferences::load(&dir).unwrap_or_else(|e| {
         log::warn!("preferences: {e}");
         Preferences::load(&std::env::temp_dir().join("echo-music-none")).expect("empty preferences")
     });
+    let yt = Arc::new(YtMusic::new(agent.clone(), blocks::content_locale(&prefs)));
     if updates::install_pending_on_start(&prefs, start_hidden) {
         return;
     }
@@ -248,6 +255,8 @@ fn main() {
     let ui = AppWindow::new().expect("create window");
     art::init(&ui, agent.clone());
     marks::init(&ui);
+    #[cfg(windows)]
+    desktop::headphones::start();
     let (accent, background) = appearance::saved(&prefs);
     appearance::set(accent, background);
     appearance::theme_window!("main", ui);
@@ -291,6 +300,10 @@ fn main() {
             connect,
             queue: Queue::default(),
             autoplay: false,
+            automix: true,
+            ambient_glow: true,
+            #[cfg(windows)]
+            headphones: Default::default(),
             radio_loading: None,
             resume: None,
             ended_token: None,
@@ -412,6 +425,7 @@ fn main() {
     with_app(|app, ui| {
         scrobble::show_settings(app, ui);
         blocks::show_settings(app, ui);
+        settings_view::show(app, ui);
         offline::scan_on_start(app, ui);
         connect::init(app, ui);
     });
@@ -524,6 +538,18 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_wrapped_reset(|| {
         with_app(scrobble::reset_stats);
+    });
+    ui.on_playback_options_changed(|| {
+        with_app(settings_view::options_changed);
+    });
+    ui.on_together_auto_changed(|| {
+        with_app(settings_view::together_auto_changed);
+    });
+    ui.on_settings_action(|action| {
+        with_app(|app, ui| settings_view::action(app, ui, &action));
+    });
+    ui.on_sleep_set(|action| {
+        with_app(|app, ui| sound::sleep_action(app, ui, &action));
     });
     ui.on_content_options_changed(|| {
         with_app(blocks::options_changed);
@@ -799,6 +825,9 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_toggle_play(|| {
         with_app(|app, ui| {
+            // The user decided: a later reconnection of the headphones must not resume alone.
+            #[cfg(windows)]
+            app.headphones.forget();
             let status = app.engine.status();
             match status.state {
                 // Nothing loaded yet (restored session, error or end): start the current song.
@@ -947,6 +976,7 @@ fn refresh_page(app: &mut App, ui: &AppWindow, page: Page) {
         Page::Explore if !app.explore_loaded => load_explore(app, ui),
         Page::Library => show_library(app, ui),
         Page::Flow => flow::open(app, ui),
+        Page::Settings => settings_view::show(app, ui),
         _ => {}
     }
 }
@@ -1091,6 +1121,17 @@ fn load_home(app: &mut App, ui: &AppWindow) {
             }
         });
     });
+}
+
+/// Content filters or locale changed: Inicio and Explorar load again, and so does the search.
+fn reload_content(app: &mut App, ui: &AppWindow) {
+    app.home_loaded = false;
+    app.explore_loaded = false;
+    load_home(app, ui);
+    let query = ui.get_query().to_string();
+    if !query.trim().is_empty() {
+        search(app, ui, query);
+    }
 }
 
 fn load_explore(app: &mut App, ui: &AppWindow) {
@@ -1441,8 +1482,9 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
     }
     let (yt, engine) = (app.yt.clone(), app.engine.clone());
     let (normalize, loudness_preset) = sound::gain_settings(app);
+    let low_quality = app.prefs.low_audio_quality();
     thread::spawn(move || {
-        let result = yt.resolve_audio(&song.video_id, false, |_, wait| {
+        let result = yt.resolve_audio(&song.video_id, low_quality, |_, wait| {
             later(move |_, ui| {
                 show_toast(
                     ui,
@@ -1483,11 +1525,8 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
                     }
                     _ => "No se pudo cargar la canción.".to_string(),
                 };
-                let unplayable = matches!(error, ytmusic::Error::Unplayable(_));
+                // The error check in `tick` skips to the next song when the setting is on.
                 engine.fail(token, message);
-                if unplayable {
-                    later(move |app, ui| skip_unplayable(app, ui, token));
-                }
             }
         }
     });
@@ -1566,9 +1605,9 @@ fn show_queue(app: &App, ui: &AppWindow) {
     update_controls(app, ui);
 }
 
-/// With autoplay on, fetches the current song's radio when the queue is about to run out.
+/// With autoplay and "Radio Infinita (Automix)" on, fetches the current song's radio when the queue is about to run out.
 fn maybe_extend_radio(app: &mut App) {
-    if !app.autoplay {
+    if !app.autoplay || !app.automix {
         return;
     }
     let Some(index) = app.queue.index() else {
@@ -1607,7 +1646,8 @@ fn maybe_extend_radio(app: &mut App) {
     });
 }
 
-/// Moves on to the next song after one that can't be played, like the Kotlin app.
+/// Moves on to the next song after one that can't be loaded or played ("Saltar canción si
+/// falla"), like the Kotlin app.
 fn skip_unplayable(app: &mut App, ui: &AppWindow, token: u64) {
     if app.engine.current_token() != token || app.skipped >= MAX_SKIPS {
         return;
@@ -1623,6 +1663,9 @@ fn skip_unplayable(app: &mut App, ui: &AppWindow, token: u64) {
 }
 
 fn handle_ended(app: &mut App, ui: &AppWindow) {
+    if flow::stops_at_song_end(app) {
+        return;
+    }
     if app.repeat == RepeatMode::One {
         start_current(app, ui, None);
         return;
@@ -1787,6 +1830,9 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     {
         app.error_token = Some(token);
         show_toast(ui, error);
+        if app.prefs.flag(Flag::AutoSkipOnError) {
+            skip_unplayable(app, ui, token);
+        }
     }
     if status.state == PlaybackState::Ended && app.ended_token != Some(token) {
         app.ended_token = Some(token);

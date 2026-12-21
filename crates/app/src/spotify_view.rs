@@ -47,6 +47,20 @@ fn local_id(spotify_id: &str) -> String {
     format!("spotify_{spotify_id}")
 }
 
+/// The account row of Ajustes → Cuentas (no network).
+pub fn show_account(app: &App, ui: &AppWindow) {
+    let s = &app.spotify;
+    ui.set_sp_state(if s.client.is_some() {
+        2
+    } else if s.login.is_some() {
+        1
+    } else {
+        0
+    });
+    ui.set_sp_name(s.name.as_str().into());
+    ui.set_sp_status(s.status.as_str().into());
+}
+
 /// Fills the tab; reads the library the first time it is shown.
 pub fn show(app: &mut App, ui: &AppWindow) {
     let s = &app.spotify;

@@ -1,9 +1,9 @@
-// Ajustes: YouTube Music account (sign in, sync, sign out).
-import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
+// Ajustes, card by card like the Kotlin SettingsScreen and PlaybackContentSettings.
+import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, PillButton, Artwork, PillTab, Switch, Slider, Chip } from "widgets.slint";
+import { Icon, PillTab, Switch, Slider, Spinner } from "widgets.slint";
 
-// A settings card (Kotlin's SettingsCard): accent icon and monospace title.
+// A settings card (Kotlin's SettingsCard): accent icon and monospace title, rows 10px apart.
 component Section inherits Rectangle {
     in property <string> title;
     in property <string> icon;
@@ -31,14 +31,421 @@ component Section inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+        VerticalLayout {
+            spacing: 10px;
+            @children
+        }
+    }
+}
+
+// Text under a card title (Kotlin bodySmall, TextSecondary).
+component Note inherits Text {
+    color: Theme.text-secondary;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+// Small monospace caption inside a card ("ACTIVIDAD", "ATAJOS DE TECLADO RÁPIDOS").
+component Caption inherits Text {
+    color: Theme.text-muted;
+    font-size: 11px;
+    font-family: "Consolas";
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+// Kotlin's SettingTexts: bold title and secondary description.
+component RowTexts inherits VerticalLayout {
+    in property <string> title;
+    in property <string> desc;
+    in property <color> desc-color: Theme.text-secondary;
+    horizontal-stretch: 1;
+    alignment: center;
+    spacing: 2px;
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 700;
+        wrap: word-wrap;
+    }
+    if root.desc != "": Text {
+        text: root.desc;
+        color: root.desc-color;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+}
+
+// Kotlin's SettingRowFrame: elevated row, radius 12, padding 14.
+component Frame inherits Rectangle {
+    border-radius: 12px;
+    background: Theme.surface-elevated;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 16px;
         @children
     }
 }
 
-component Note inherits Text {
-    color: Theme.text-secondary;
-    font-size: 13px;
-    wrap: word-wrap;
+// Same frame for rows with several lines (crossfade, sleep timer, storage).
+component FrameColumn inherits Rectangle {
+    border-radius: 12px;
+    background: Theme.surface-elevated;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        @children
+    }
+}
+
+// Kotlin's TextButton.
+component TextBtn inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.accent;
+    in property <bool> enabled: true;
+    callback clicked;
+    horizontal-stretch: 0;
+    height: 36px;
+    border-radius: 18px;
+    background: t.has-hover && root.enabled ? root.tint.with-alpha(0.1) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            color: root.enabled ? root.tint : Theme.text-muted;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    t := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Kotlin's Button (filled accent) and OutlinedButton.
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> outlined;
+    in property <bool> small;
+    in property <bool> busy;
+    in property <bool> enabled: true;
+    in property <color> fg: Theme.accent;
+    in property <color> line: root.fg;
+    in property <length> radius: 10px;
+    callback clicked;
+    horizontal-stretch: 0;
+    height: root.small ? 32px : 40px;
+    border-radius: root.radius;
+    border-width: root.outlined ? 1px : 0px;
+    border-color: root.line;
+    background: root.outlined
+        ? (t.has-hover ? root.fg.with-alpha(0.08) : transparent)
+        : (!root.enabled ? Theme.accent.with-alpha(0.4) : t.has-hover ? Theme.accent.darker(0.12) : Theme.accent);
+    HorizontalLayout {
+        padding-left: root.small ? 12px : 18px;
+        padding-right: root.small ? 12px : 18px;
+        spacing: 8px;
+        alignment: center;
+        if root.busy: VerticalLayout {
+            alignment: center;
+            Spinner { size: 14px; tint: root.outlined ? root.fg : #FFFFFF; }
+        }
+        if root.icon != "" && !root.busy: VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 16px; tint: root.outlined ? root.fg : #FFFFFF; }
+        }
+        Text {
+            text: root.text;
+            color: root.outlined ? root.fg : #FFFFFF;
+            font-size: root.small ? 12px : 14px;
+            font-weight: root.small ? 700 : 600;
+            vertical-alignment: center;
+        }
+    }
+    t := TouchArea {
+        enabled: root.enabled && !root.busy;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Kotlin's ChoiceRow option.
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    horizontal-stretch: 0;
+    height: 28px;
+    border-radius: 8px;
+    background: root.selected ? Theme.accent : t.has-hover ? Theme.surface-elevated.brighter(0.2) : Theme.surface;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: root.selected ? #FFFFFF : Theme.text-secondary;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Kotlin's OutlinedTextField (230px wide).
+component Field inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> secret;
+    in-out property <string> text;
+    callback accepted;
+    horizontal-stretch: 0;
+    width: 230px;
+    height: 44px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text <=> root.text;
+        single-line: true;
+        input-type: root.secret ? InputType.password : InputType.text;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        accepted => { root.accepted(); }
+    }
+    if root.text == "": Text {
+        x: 12px;
+        height: 100%;
+        text: root.placeholder;
+        color: Theme.text-muted;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
+// Kotlin's DropdownRow box: current choice and a list that opens below.
+component Dropdown inherits Rectangle {
+    in property <[string]> labels;
+    in-out property <int> index;
+    callback picked(int);
+    horizontal-stretch: 0;
+    height: 36px;
+    border-radius: 8px;
+    background: t.has-hover ? Theme.surface-elevated.brighter(0.2) : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: root.labels[root.index];
+            color: Theme.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { d: Icons.arrow-drop-down; size: 18px; tint: Theme.text-secondary; }
+        }
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, 220px);
+        Rectangle {
+            background: Theme.surface-elevated;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 6px;
+                for label[i] in root.labels: Rectangle {
+                    height: 32px;
+                    border-radius: 6px;
+                    background: item.has-hover ? Theme.surface : transparent;
+                    Text {
+                        x: 10px;
+                        height: 100%;
+                        text: label;
+                        color: i == root.index ? Theme.accent : Theme.text;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    item := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.index = i;
+                            root.picked(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Kotlin's ToggleRow.
+component ToggleRow inherits Frame {
+    in property <string> title;
+    in property <string> desc;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled;
+    RowTexts { title: root.title; desc: root.desc; }
+    VerticalLayout {
+        alignment: center;
+        Switch {
+            checked <=> root.checked;
+            enabled: root.enabled;
+            toggled => { root.toggled(); }
+        }
+    }
+}
+
+// Kotlin's SecretRow: shows only whether a key is saved, never the key.
+component SecretRow inherits Frame {
+    in property <string> title;
+    in property <string> desc;
+    in property <bool> has-value;
+    callback save(string);
+    property <string> input;
+    RowTexts {
+        title: root.title;
+        desc: root.has-value ? root.desc + " Hay una clave guardada." : root.desc;
+    }
+    VerticalLayout {
+        alignment: center;
+        Field {
+            secret: true;
+            text <=> root.input;
+            placeholder: root.has-value ? "••••••••" : "Pega tu clave";
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        TextBtn {
+            text: "Guardar";
+            enabled: root.input != "";
+            clicked => {
+                root.save(root.input);
+                root.input = "";
+            }
+        }
+    }
+    if root.has-value: VerticalLayout {
+        alignment: center;
+        TextBtn {
+            text: "Quitar";
+            tint: Theme.text-secondary;
+            clicked => { root.save(""); }
+        }
+    }
+}
+
+// Kotlin's TextRow: a visible value with "Guardar" once it changed.
+component TextRow inherits Frame {
+    in property <string> title;
+    in property <string> desc;
+    in property <string> value;
+    in property <string> placeholder;
+    callback save(string);
+    property <string> input: root.value;
+    RowTexts { title: root.title; desc: root.desc; }
+    VerticalLayout {
+        alignment: center;
+        Field {
+            text <=> root.input;
+            placeholder: root.placeholder;
+            accepted => { root.save(root.input); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        TextBtn {
+            text: "Guardar";
+            enabled: root.input != root.value;
+            clicked => { root.save(root.input); }
+        }
+    }
+}
+
+// Kotlin's SettingRow: label and value of the "MOTOR" and "ACERCA DE" cards.
+component InfoRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    spacing: 16px;
+    Text {
+        text: root.label;
+        color: Theme.text-secondary;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: Theme.text;
+        font-size: 13px;
+        font-weight: 500;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// One line of the shortcuts table: key chip in accent and what it does.
+component ShortcutRow inherits HorizontalLayout {
+    in property <string> key;
+    in property <string> desc;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    Rectangle {
+        horizontal-stretch: 0;
+        border-radius: 6px;
+        background: Theme.surface-elevated;
+        border-width: 1px;
+        border-color: Theme.border;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 3px;
+            padding-bottom: 3px;
+            Text {
+                text: root.key;
+                color: Theme.accent;
+                font-size: 11px;
+                font-family: "Consolas";
+                font-weight: 700;
+            }
+        }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    Text {
+        text: root.desc;
+        color: Theme.text-secondary;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
 }
 
 export component SettingsPage inherits ScrollView {
@@ -53,8 +460,26 @@ export component SettingsPage inherits ScrollView {
     callback login-browser;
     callback login-cancel;
     callback login-cookie(string);
+    callback open-login;
     callback logout;
     callback sync-now;
+
+    // Spotify (0 signed out, 1 signing in, 2 signed in)
+    in property <int> sp-state;
+    in property <string> sp-name;
+    in property <string> sp-status;
+    callback sp-sign-in;
+    callback sp-cancel;
+    callback sp-sign-out;
+    callback open-spotify-library;
+
+    // Escuchar juntos: 0 off, 1 connecting/connected, 2 in a room.
+    in property <int> lt-state;
+    in property <string> lt-code;
+    in property <bool> lt-host;
+    in-out property <bool> lt-auto-approve;
+    callback together-auto-changed;
+    callback open-together;
 
     // Lyrics
     in-out property <bool> lyrics-romanize;
@@ -67,7 +492,7 @@ export component SettingsPage inherits ScrollView {
     in property <string> tr-status;
     callback lyrics-options-changed;
 
-    // Ventana y sistema
+    // Updates
     in property <string> upd-version;
     in property <string> upd-message;
     in property <bool> upd-checking;
@@ -80,6 +505,7 @@ export component SettingsPage inherits ScrollView {
     callback upd-restart;
     callback upd-open-page;
     callback upd-options-changed;
+    // System integration
     in-out property <bool> sys-tray;
     in-out property <bool> sys-startup;
     in property <bool> sys-startup-supported;
@@ -88,28 +514,59 @@ export component SettingsPage inherits ScrollView {
     in-out property <bool> sys-island-fullscreen;
     in-out property <bool> sys-island-idle;
     in-out property <bool> sys-discord;
-    // Sound
+    in-out property <bool> sys-media-keys;
+    in-out property <bool> sys-headphones-pause;
+    in-out property <bool> sys-headphones-resume;
+    callback system-options-changed;
+    // Audio, equalizer and transitions
     in-out property <bool> au-normalize;
     in-out property <int> au-loudness;
     in-out property <float> au-speed;
     in-out property <float> au-crossfade;
     in property <string> au-equalizer;
+    in property <bool> eq-enabled;
     in-out property <bool> au-sponsor;
     in-out property <bool> au-canvas;
+    in property <string> sleep-text;
     callback audio-options-changed;
+    callback eq-toggled(bool);
+    callback show-equalizer;
+    callback sleep-set(string);
+    // Playback, Music Flow and privacy switches (settings_view.rs)
+    in-out property <bool> pb-automix;
+    in-out property <bool> pb-glow;
+    in-out property <bool> pb-skip-errors;
+    in-out property <bool> pb-low-quality;
+    in-out property <bool> flow-autoplay;
+    in-out property <bool> flow-auto-next;
+    in-out property <bool> flow-lyrics;
+    in-out property <bool> flow-hide-recent;
+    in-out property <bool> pv-pause-history;
+    in property <int> pv-history-count;
+    in property <int> pv-find-count;
+    callback playback-options-changed;
+    // Storage and visitor session
+    in property <string> st-library-path;
+    in property <string> st-downloads-path;
+    in property <string> st-downloads-summary;
+    in property <bool> st-downloads-custom;
+    in property <string> st-visitor-status;
+    in property <bool> st-visitor-active;
+    callback settings-action(string);
     // Apariencia: accent and background indexes (order of appearance.rs).
     in-out property <int> ap-accent;
     in-out property <int> ap-background;
     callback appearance-changed;
-    callback show-equalizer;
-    callback system-options-changed;
     // Echo Connect
     in property <bool> cn-enabled;
     in property <bool> cn-running;
     in property <string> cn-address;
+    in property <string> cn-device;
     in property <string> cn-paired-name;
+    in property <string> cn-paired-note;
     in property <bool> cn-share-account;
     in property <[string]> cn-phones;
+    in property <[string]> cn-phone-hosts;
     in property <string> cn-log;
     in property <bool> cn-syncing;
     callback cn-toggled(bool);
@@ -119,9 +576,12 @@ export component SettingsPage inherits ScrollView {
     callback cn-sync;
     callback cn-send-to-phone;
     callback cn-play-here;
-    // Content filters and blocks
+    // Content filters, locale and blocks
     in-out property <bool> hide-explicit;
     in-out property <bool> hide-videos;
+    in-out property <bool> hide-shorts;
+    in-out property <int> content-language;
+    in-out property <int> content-country;
     in property <[string]> blocked-artists;
     in property <[string]> disliked-songs;
     callback content-options-changed;
@@ -146,12 +606,32 @@ export component SettingsPage inherits ScrollView {
     callback save-translation(int, string, string, string);
     callback clear-translation-key;
 
-    property <bool> show-cookie;
-    property <bool> confirm-logout;
+    // "Borrar" asked for one of the histories ("listen" or "find").
+    property <string> confirm;
 
     // Section tab (Kotlin's SettingsSection): 0 Cuentas, 1 Reproducción, 2 Letras e IA,
-    // 3 Privacidad, 4 Sistema, 5 Acerca de.
+    // 6 Apariencia, 3 Privacidad, 4 Sistema, 5 Acerca de.
     in-out property <int> tab;
+
+    property <[{code: string, name: string}]> tr-languages: [
+        { code: "es", name: "Español" },
+        { code: "en", name: "English" },
+        { code: "pt-BR", name: "Português (Brasil)" },
+        { code: "fr", name: "Français" },
+        { code: "de", name: "Deutsch" },
+        { code: "it", name: "Italiano" },
+        { code: "ja", name: "日本語" },
+        { code: "ko", name: "한국어" },
+        { code: "zh", name: "中文" },
+        { code: "ru", name: "Русский" },
+        { code: "hi", name: "हिन्दी" },
+    ];
+    property <[string]> tr-language-names: ["Español", "English", "Português (Brasil)", "Français", "Deutsch", "Italiano", "日本語", "한국어", "中文", "Русский", "हिन्दी"];
+    property <int> tr-language-index: root.tr-language == "en" ? 1 : root.tr-language == "pt-BR" ? 2 : root.tr-language == "fr" ? 3
+        : root.tr-language == "de" ? 4 : root.tr-language == "it" ? 5 : root.tr-language == "ja" ? 6 : root.tr-language == "ko" ? 7
+        : root.tr-language == "zh" ? 8 : root.tr-language == "ru" ? 9 : root.tr-language == "hi" ? 10 : 0;
+    property <string> tr-provider: root.tr-services.length > root.tr-service ? root.tr-services[root.tr-service] : "";
+    property <string> tr-default-model: root.tr-service == 2 ? "mistral-small-latest" : "openrouter/free";
 
     VerticalLayout {
         padding-left: 28px;
@@ -188,83 +668,24 @@ export component SettingsPage inherits ScrollView {
                 }
             }
         }
-        if root.tab == 6: Section {
-            icon: Icons.palette;
-            title: "APARIENCIA";
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Color de acento"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Botones, canción actual y detalles de toda la app."; }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: end;
-                    for c[i] in [#ED5564, #4F8EF7, #3DDC84, #9C6ADE, #FF8A3D, #FF5FA2, #22C3D6, #F5C542]: Rectangle {
-                        width: 28px;
-                        height: 28px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 14px;
-                        background: c;
-                        border-width: root.ap-accent == i ? 3px : 0px;
-                        border-color: #FFFFFF;
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.ap-accent = i; root.appearance-changed(); }
-                        }
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Portada animada (Canvas)"; color: Theme.text; font-size: 14px; }
-                    Note { text: "En el reproductor grande, muestra el video corto de la portada cuando la canción lo tiene (Spotify con tu cuenta, o Apple Music)."; }
-                }
-                Switch {
-                    checked <=> root.au-canvas;
-                    toggled => { root.audio-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Fondo"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Negro puro ahorra energía en pantallas OLED; Grafito es un poco más claro."; }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: end;
-                    for name[i] in ["Oscuro", "Negro puro", "Grafito"]: Chip {
-                        y: (parent.height - self.height) / 2;
-                        text: name;
-                        selected: root.ap-background == i;
-                        clicked => { root.ap-background = i; root.appearance-changed(); }
-                    }
-                }
-            }
-        }
+
+        // ---------------------------------------------------------------- Cuentas
         if root.tab == 0: Section {
             icon: Icons.sync;
             title: "CUENTA DE YOUTUBE MUSIC";
             if root.account-state == 2: HorizontalLayout {
-                spacing: 14px;
-                Artwork {
-                    width: 56px;
-                    height: 56px;
-                    border-radius: 28px;
-                    url: root.account-avatar;
-                    placeholder: Icons.person;
-                }
+                spacing: 12px;
                 VerticalLayout {
                     alignment: center;
-                    spacing: 3px;
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: #4CAF50;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
                     horizontal-stretch: 1;
                     Text {
                         text: root.account-name;
@@ -273,129 +694,50 @@ export component SettingsPage inherits ScrollView {
                         font-weight: 700;
                         overflow: elide;
                     }
-                    if root.account-email != "": Text {
-                        text: root.account-email;
+                    Text {
+                        text: root.account-email != "" ? root.account-email : "Sesión activa";
                         color: Theme.text-secondary;
-                        font-size: 13px;
+                        font-size: 12px;
                         overflow: elide;
                     }
                 }
             }
-            if root.account-state == 2: Note {
-                text: "Tus playlists y tus canciones que te gustan de YouTube Music se guardan en la Biblioteca. Las canciones que marques con el corazón se quedan solo en Echo Music.";
-            }
-            if root.account-state == 2 && !root.confirm-logout: HorizontalLayout {
-                spacing: 10px;
+            if root.account-state == 2: HorizontalLayout {
+                spacing: 12px;
                 alignment: start;
-                PillButton {
-                    text: root.syncing ? "Sincronizando…" : "Sincronizar ahora";
-                    icon: Icons.repeat;
-                    primary: true;
-                    clicked => {
-                        if (!root.syncing) {
-                            root.sync-now();
-                        }
-                    }
+                Btn {
+                    text: root.syncing ? "Sincronizando..." : "Sincronizar Playlists y Me Gusta";
+                    icon: Icons.sync;
+                    busy: root.syncing;
+                    clicked => { root.sync-now(); }
                 }
-                PillButton {
-                    text: "Cerrar sesión";
-                    icon: Icons.close;
-                    clicked => { root.confirm-logout = true; }
+                Btn {
+                    text: "Cerrar Sesión";
+                    icon: Icons.back;
+                    outlined: true;
+                    clicked => { root.logout(); }
                 }
             }
-            if root.account-state == 2 && root.confirm-logout: VerticalLayout {
-                spacing: 10px;
-                Note {
-                    text: "¿Cerrar sesión? Se borra la sesión guardada en esta PC. Tus playlists y favoritos se quedan en la Biblioteca.";
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    PillButton {
-                        text: "Sí, cerrar sesión";
-                        icon: Icons.close;
-                        primary: true;
-                        clicked => {
-                            root.confirm-logout = false;
-                            root.logout();
-                        }
-                    }
-                    PillButton {
-                        text: "No";
-                        icon: Icons.back;
-                        clicked => { root.confirm-logout = false; }
-                    }
+            if root.account-state == 1: Note {
+                text: "Inicia sesión con tu cuenta de Google en la ventana que se abrió. Cuando veas YouTube Music, cierra esa ventana y Echo Music se conectará.";
+            }
+            if root.account-state == 1: HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "Cancelar";
+                    outlined: true;
+                    clicked => { root.login-cancel(); }
                 }
             }
-            if root.account-state == 1: VerticalLayout {
-                spacing: 12px;
-                Note {
-                    text: "Inicia sesión con tu cuenta de Google en la ventana que se abrió. Cuando veas YouTube Music, cierra esa ventana y Echo Music se conectará.";
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    PillButton {
-                        text: "Cancelar";
-                        icon: Icons.close;
-                        clicked => { root.login-cancel(); }
-                    }
-                }
+            if root.account-state == 0: Note {
+                text: "No has iniciado sesión con Google / YouTube Music. Conecta tu sesión para transferir automáticamente todas tus listas de reproducción y canciones favoritas guardadas.";
             }
-            if root.account-state == 0: VerticalLayout {
-                spacing: 12px;
-                Note {
-                    text: "Conecta tu cuenta para traer tus playlists y tus canciones que te gustan. Tu contraseña se escribe solo en la página de Google; Echo Music no la ve.";
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    if root.can-browser-login: PillButton {
-                        text: "Iniciar sesión con Google";
-                        icon: Icons.person;
-                        primary: true;
-                        clicked => { root.login-browser(); }
-                    }
-                    PillButton {
-                        text: root.show-cookie ? "Ocultar cookie" : "Usar una cookie";
-                        icon: Icons.more;
-                        clicked => { root.show-cookie = !root.show-cookie; }
-                    }
-                }
-                if root.show-cookie: VerticalLayout {
-                    spacing: 10px;
-                    Note {
-                        text: "1. Abre music.youtube.com en tu navegador e inicia sesión.\n2. Abre las herramientas de desarrollo (F12) → Red, recarga y elige una petición a music.youtube.com.\n3. Copia el valor completo del encabezado \"cookie\" (debe incluir SAPISID) y pégalo aquí.";
-                    }
-                    Rectangle {
-                        height: 44px;
-                        border-radius: 10px;
-                        background: Theme.surface-elevated;
-                        border-width: 1px;
-                        border-color: cookie.has-focus ? Theme.accent.with-alpha(0.7) : Theme.border;
-                        cookie := TextInput {
-                            x: 12px;
-                            width: parent.width - 24px;
-                            height: 100%;
-                            input-type: InputType.password;
-                            single-line: true;
-                            color: Theme.text;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                            accepted => { root.login-cookie(self.text); self.text = ""; }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        PillButton {
-                            text: "Conectar";
-                            icon: Icons.play;
-                            primary: true;
-                            clicked => {
-                                root.login-cookie(cookie.text);
-                                cookie.text = "";
-                            }
-                        }
-                    }
+            if root.account-state == 0: HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "Conectar Cuenta con Cookie";
+                    icon: Icons.person;
+                    clicked => { root.open-login(); }
                 }
             }
             if root.account-status != "": Note {
@@ -403,646 +745,1105 @@ export component SettingsPage inherits ScrollView {
                 color: Theme.text-muted;
             }
         }
-        if root.tab == 1: Section {
-            icon: Icons.equalizer;
-            title: "SONIDO";
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Normalizar el volumen"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Todas las canciones suenan igual de fuerte, con el nivel que YouTube da a cada una."; }
+        if root.tab == 0: Section {
+            icon: Icons.library-music;
+            title: "SPOTIFY";
+            Frame {
+                RowTexts {
+                    title: root.sp-state == 2 ? root.sp-name : "Sin conectar";
+                    desc: root.sp-state == 2
+                        ? "Tus playlists y Me gusta están en Biblioteca → Spotify. También activa los Canvas de Spotify."
+                        : root.sp-status != "" ? root.sp-status : "Conecta tu cuenta para ver tus playlists de Spotify aquí y usar sus Canvas.";
                 }
-                Switch {
-                    checked <=> root.au-normalize;
-                    toggled => { root.audio-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Nivel de volumen"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Sube o baja todo un poco, encima del volumen de la barra."; }
-                }
-                ComboBox {
-                    width: 150px;
-                    model: ["Bajo", "Normal", "Alto", "Muy alto"];
-                    current-index <=> root.au-loudness;
-                    selected => { root.audio-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Velocidad"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Más rápido o más lento sin cambiar el tono de la voz."; }
-                }
-                Slider {
-                    width: 180px;
-                    minimum: 0.5;
-                    maximum: 2.0;
-                    step: 0.05;
-                    value <=> root.au-speed;
-                    changed => { root.audio-options-changed(); }
-                }
-                Text {
-                    width: 48px;
-                    text: (round(root.au-speed * 100) / 100) + "×";
-                    color: Theme.text;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    horizontal-alignment: right;
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Transición entre canciones"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Baja el volumen al final de cada canción y lo sube al empezar la siguiente."; }
-                }
-                Slider {
-                    width: 180px;
-                    minimum: 0;
-                    maximum: 15;
-                    step: 1;
-                    value <=> root.au-crossfade;
-                    changed => { root.audio-options-changed(); }
-                }
-                Text {
-                    width: 48px;
-                    text: round(root.au-crossfade) == 0 ? "No" : round(root.au-crossfade) + " s";
-                    color: Theme.text;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    horizontal-alignment: right;
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Saltar intros y patrocinios"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Con SponsorBlock salta las intros, finales, patrocinios y partes sin música que la comunidad marcó en cada video."; }
-                }
-                Switch {
-                    checked <=> root.au-sponsor;
-                    toggled => { root.audio-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Ecualizador"; color: Theme.text; font-size: 14px; }
-                    Note { text: root.au-equalizer; }
-                }
-                VerticalLayout {
+                if root.sp-state == 2: VerticalLayout {
                     alignment: center;
-                    PillButton {
-                        text: "Ajustar";
-                        icon: Icons.equalizer;
-                        horizontal-stretch: 0;
-                        clicked => { root.show-equalizer(); }
+                    TextBtn {
+                        text: "Ver biblioteca";
+                        clicked => { root.open-spotify-library(); }
+                    }
+                }
+                if root.sp-state == 2: VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Cerrar sesión";
+                        tint: Theme.text-muted;
+                        clicked => { root.sp-sign-out(); }
+                    }
+                }
+                if root.sp-state == 1: VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Cancelar";
+                        tint: Theme.text-muted;
+                        clicked => { root.sp-cancel(); }
+                    }
+                }
+                if root.sp-state == 0: VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Iniciar sesión";
+                        tint: #1DB954;
+                        clicked => { root.sp-sign-in(); }
                     }
                 }
             }
         }
+        if root.tab == 0: Section {
+            icon: Icons.smartphone;
+            title: "ECHO CONNECT";
+            ToggleRow {
+                title: "Conectar con el celular";
+                desc: "Echo Music del celular y esta PC se encuentran en la misma Wi-Fi: pasa la música de uno a otro, contrólalos entre sí y sincroniza tus playlists. Si Windows pregunta, permite el acceso en redes privadas.";
+                checked: root.cn-enabled;
+                toggled => { root.cn-toggled(self.checked); }
+            }
+            if root.cn-enabled && root.cn-paired-name != "": Frame {
+                RowTexts {
+                    title: "Emparejado con " + root.cn-paired-name;
+                    desc: root.cn-paired-note;
+                }
+                if root.cn-syncing: VerticalLayout {
+                    alignment: center;
+                    Spinner { size: 16px; }
+                }
+                if !root.cn-syncing: VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Sincronizar";
+                        clicked => { root.cn-sync(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Desemparejar";
+                        tint: Theme.text-secondary;
+                        clicked => { root.cn-unpair(); }
+                    }
+                }
+            }
+            if root.cn-enabled && root.cn-paired-name != "": Frame {
+                RowTexts {
+                    title: "Pasar la música";
+                    desc: "Envía lo que suena aquí al celular, o trae aquí lo que suena en el celular.";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Enviar al celular";
+                        clicked => { root.cn-send-to-phone(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Traer aquí";
+                        clicked => { root.cn-play-here(); }
+                    }
+                }
+            }
+            if root.cn-enabled && root.cn-paired-name == "" && root.cn-phones.length == 0: Frame {
+                RowTexts {
+                    title: root.cn-running ? "Buscando celulares…" : "Iniciando…";
+                    desc: "Abre Echo Music en el celular, en la misma Wi-Fi, y entra a Ajustes → Echo Connect. Esta PC aparece como " + root.cn-address + ".";
+                }
+            }
+            if root.cn-enabled && root.cn-paired-name == "": VerticalLayout {
+                spacing: 8px;
+                for phone[i] in root.cn-phones: Frame {
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { d: Icons.smartphone; size: 20px; tint: Theme.text-secondary; }
+                    }
+                    RowTexts {
+                        title: phone;
+                        desc: root.cn-phone-hosts.length > i ? root.cn-phone-hosts[i] : "";
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TextBtn {
+                            text: "Emparejar";
+                            clicked => { root.cn-pair(i); }
+                        }
+                    }
+                }
+            }
+            if root.cn-enabled: ToggleRow {
+                title: "Compartir mi cuenta de YouTube Music";
+                desc: "Envía la sesión de esta PC al celular emparejado para que inicie sesión solo. Es como compartir una contraseña: actívalo solo en tu red de casa.";
+                checked: root.cn-share-account;
+                toggled => { root.cn-share-toggled(self.checked); }
+            }
+            if root.cn-enabled && root.cn-log != "": VerticalLayout {
+                padding-top: 2px;
+                spacing: 6px;
+                Caption { text: "ACTIVIDAD"; }
+                Note { text: root.cn-log; }
+            }
+        }
+        if root.tab == 0: Section {
+            icon: Icons.headphones;
+            title: "ESCUCHAR JUNTOS (LISTEN TOGETHER)";
+            Note {
+                text: "Sincroniza lo que estás escuchando en tiempo real con la aplicación Echo Music de Android, otra PC o un bot de Discord mediante salas compartidas.";
+            }
+            Frame {
+                RowTexts {
+                    title: "Estado de Sincronización";
+                    desc: root.lt-state == 2
+                        ? "En sala activa: " + root.lt-code + (root.lt-host ? " (Anfitrión)" : " (Invitado)")
+                        : root.lt-state == 1 ? "Servidor conectado listo para crear o unirse a sala" : "Desconectado";
+                    desc-color: root.lt-state == 2 ? #4CAF50 : Theme.text-secondary;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        text: "Abrir Panel";
+                        small: true;
+                        clicked => { root.open-together(); }
+                    }
+                }
+            }
+            ToggleRow {
+                title: "Aprobación Automática de Invitados";
+                desc: "Cuando crees una sala como anfitrión, los amigos que ingresen tu código se unirán al instante sin esperar confirmación.";
+                checked <=> root.lt-auto-approve;
+                toggled => { root.together-auto-changed(); }
+            }
+        }
+        if root.tab == 0: Section {
+            icon: Icons.history;
+            title: "REGISTRO DE ESCUCHAS (SCROBBLING)";
+            Note {
+                text: "Guarda en tu perfil lo que escuchas, como en el celular. Una canción cuenta cuando escuchas la mitad o 4 minutos.";
+            }
+            SecretRow {
+                title: "ListenBrainz";
+                desc: "Pega tu token de usuario (listenbrainz.org → Settings → User token).";
+                has-value: root.lb-connected;
+                save(t) => { root.listenbrainz-save(t); }
+            }
+            if root.lf-user != "": Frame {
+                RowTexts {
+                    title: "Last.fm";
+                    desc: "Conectado como " + root.lf-user + ".";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Desconectar";
+                        clicked => { root.lastfm-disconnect(); }
+                    }
+                }
+            }
+            if root.lf-user == "": TextRow {
+                title: "Last.fm: API key";
+                desc: "Crea una cuenta de API gratis en last.fm/api/account/create (Echo Music del celular trae la suya; en PC usas la tuya).";
+                value: root.lf-api-key;
+                placeholder: "API key";
+                save(k) => { root.lastfm-save-keys(k, ""); }
+            }
+            if root.lf-user == "": SecretRow {
+                title: "Last.fm: shared secret";
+                desc: "El \"Shared secret\" de esa misma cuenta de API.";
+                has-value: root.lf-has-secret;
+                save(s) => { root.lastfm-save-keys(root.lf-api-key, s); }
+            }
+            if root.lf-user == "": Frame {
+                RowTexts {
+                    title: "Conectar tu cuenta de Last.fm";
+                    desc: root.lf-pending
+                        ? "Autoriza Echo Music en la página que se abrió y luego pulsa \"Ya lo autoricé\"."
+                        : "Se abrirá last.fm en el navegador para que autorices Echo Music.";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        text: root.lf-pending ? "Ya lo autoricé" : "Conectar con Last.fm";
+                        enabled: root.lf-pending || (root.lf-api-key != "" && root.lf-has-secret);
+                        clicked => {
+                            if (root.lf-pending) {
+                                root.lastfm-finish();
+                            } else {
+                                root.lastfm-connect();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- Reproducción
+        if root.tab == 1: Section {
+            icon: Icons.equalizer;
+            title: "AUDIO, ECUALIZADOR Y TRANSICIONES";
+            Frame {
+                RowTexts {
+                    title: "Ecualizador de 10 Bandas";
+                    desc: root.au-equalizer;
+                    desc-color: root.eq-enabled ? Theme.accent : Theme.text-secondary;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        checked: root.eq-enabled;
+                        toggled => { root.eq-toggled(self.checked); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        text: "Ajustar Curva";
+                        icon: Icons.tune;
+                        small: true;
+                        clicked => { root.show-equalizer(); }
+                    }
+                }
+            }
+            FrameColumn {
+                HorizontalLayout {
+                    spacing: 16px;
+                    RowTexts {
+                        title: "Crossfade (Fundido entre Pistas)";
+                        desc: "Transición suave de volumen al cambiar de canción";
+                    }
+                    Text {
+                        horizontal-stretch: 0;
+                        text: round(root.au-crossfade) == 0 ? "Desactivado" : round(root.au-crossfade) + " segundos";
+                        color: Theme.accent;
+                        font-size: 13px;
+                        font-family: "Consolas";
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+                Slider {
+                    minimum: 0;
+                    maximum: 12;
+                    step: 1;
+                    value <=> root.au-crossfade;
+                    changed => { root.audio-options-changed(); }
+                }
+            }
+            ToggleRow {
+                title: "Radio Infinita (Automix)";
+                desc: "Encola recomendaciones automáticas de YouTube Music cuando tu lista termine para música sin interrupciones.";
+                checked <=> root.pb-automix;
+                toggled => { root.playback-options-changed(); }
+            }
+            ToggleRow {
+                title: "Resplandor Ambiental (Ambient Glow)";
+                desc: "Aura de luz pulsante y reactiva detrás del arte del álbum en el reproductor expandido (Nothing OS 5.0).";
+                checked <=> root.pb-glow;
+                toggled => { root.playback-options-changed(); }
+            }
+            FrameColumn {
+                HorizontalLayout {
+                    spacing: 16px;
+                    RowTexts {
+                        title: "Temporizador de Apagado (Sleep Timer)";
+                        desc: "Pausa la música automáticamente para que puedas dormir tranquilo";
+                    }
+                    Text {
+                        horizontal-stretch: 0;
+                        text: root.sleep-text == "" ? "Inactivo" : root.sleep-text == "Fin" ? "Activo: fin de pista" : "Activo: " + root.sleep-text;
+                        color: root.sleep-text == "" ? Theme.text-muted : Theme.accent;
+                        font-size: 13px;
+                        font-family: "Consolas";
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for m in ["15", "30", "45", "60"]: Btn {
+                        text: m + "m";
+                        small: true;
+                        outlined: true;
+                        fg: Theme.text;
+                        line: Theme.border;
+                        radius: 8px;
+                        clicked => { root.sleep-set(m); }
+                    }
+                    Btn {
+                        text: "Fin de pista";
+                        small: true;
+                        outlined: true;
+                        fg: Theme.text;
+                        line: Theme.border;
+                        radius: 8px;
+                        clicked => { root.sleep-set("end"); }
+                    }
+                    if root.sleep-text != "": Btn {
+                        text: "Cancelar";
+                        small: true;
+                        radius: 8px;
+                        clicked => { root.sleep-set("off"); }
+                    }
+                }
+            }
+        }
+        if root.tab == 1: Section {
+            icon: Icons.equalizer;
+            title: "REPRODUCCIÓN";
+            ToggleRow {
+                title: "Saltar canción si falla";
+                desc: "Si una canción no se puede cargar o reproducir, pasa automáticamente a la siguiente.";
+                checked <=> root.pb-skip-errors;
+                toggled => { root.playback-options-changed(); }
+            }
+            ToggleRow {
+                title: "Normalizar volumen";
+                desc: "Iguala el volumen entre canciones usando los datos de volumen de YouTube.";
+                checked <=> root.au-normalize;
+                toggled => { root.audio-options-changed(); }
+            }
+            Frame {
+                RowTexts {
+                    title: "Nivel de volumen";
+                    desc: "Ajuste extra sobre el volumen de todas las canciones.";
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    alignment: center;
+                    for name[i] in ["Bajo", "Normal", "Alto", "Agresivo"]: VerticalLayout {
+                        alignment: center;
+                        Choice {
+                            text: name;
+                            selected: root.au-loudness == i;
+                            clicked => {
+                                root.au-loudness = i;
+                                root.audio-options-changed();
+                            }
+                        }
+                    }
+                }
+            }
+            Frame {
+                RowTexts {
+                    title: "Velocidad de reproducción";
+                    desc: "Aplica a la canción actual y a las siguientes.";
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    for s in [
+                        { v: 0.5, t: "0.5x" },
+                        { v: 0.75, t: "0.75x" },
+                        { v: 1.0, t: "1x" },
+                        { v: 1.25, t: "1.25x" },
+                        { v: 1.5, t: "1.5x" },
+                        { v: 2.0, t: "2x" },
+                    ]: VerticalLayout {
+                        alignment: center;
+                        Choice {
+                            text: s.t;
+                            selected: abs(root.au-speed - s.v) < 0.01;
+                            clicked => {
+                                root.au-speed = s.v;
+                                root.audio-options-changed();
+                            }
+                        }
+                    }
+                }
+            }
+            ToggleRow {
+                title: "SponsorBlock";
+                desc: "Salta intros, finales, patrocinios y partes sin música de los videos musicales, marcados por la comunidad de SponsorBlock.";
+                checked <=> root.au-sponsor;
+                toggled => { root.audio-options-changed(); }
+            }
+            Frame {
+                RowTexts {
+                    title: "Calidad de audio";
+                    desc: "Alta: el mejor audio AAC disponible (~128 kbps). Baja: ahorra datos (~48 kbps). Se aplica desde la próxima canción.";
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Choice {
+                            text: "Alta";
+                            selected: !root.pb-low-quality;
+                            clicked => {
+                                root.pb-low-quality = false;
+                                root.playback-options-changed();
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Choice {
+                            text: "Baja";
+                            selected: root.pb-low-quality;
+                            clicked => {
+                                root.pb-low-quality = true;
+                                root.playback-options-changed();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.tab == 1: Section {
+            icon: Icons.filter-alt;
+            title: "CONTENIDO";
+            ToggleRow {
+                title: "Ocultar canciones explícitas";
+                desc: "Quita del Inicio, la búsqueda y las radios las canciones marcadas como explícitas.";
+                checked <=> root.hide-explicit;
+                toggled => { root.content-options-changed(); }
+            }
+            ToggleRow {
+                title: "Ocultar videos musicales";
+                desc: "Muestra solo canciones de audio (la categoría Videos de la búsqueda no se filtra).";
+                checked <=> root.hide-videos;
+                toggled => { root.content-options-changed(); }
+            }
+            ToggleRow {
+                title: "Ocultar YouTube Shorts";
+                desc: "Quita las listas de Shorts del Inicio y la búsqueda.";
+                checked <=> root.hide-shorts;
+                toggled => { root.content-options-changed(); }
+            }
+            Frame {
+                RowTexts {
+                    title: "Idioma del contenido";
+                    desc: "Idioma de los títulos y secciones que devuelve YouTube Music.";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Dropdown {
+                        labels: ["Igual que Windows", "Español", "Español (Latinoamérica)", "English", "Português (Brasil)", "Français", "Deutsch", "Italiano", "日本語", "한국어"];
+                        index <=> root.content-language;
+                        picked => { root.content-options-changed(); }
+                    }
+                }
+            }
+            Frame {
+                RowTexts {
+                    title: "País del contenido";
+                    desc: "Cambia las tendencias y recomendaciones del Inicio.";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Dropdown {
+                        labels: ["Igual que Windows", "México", "Colombia", "Argentina", "Chile", "Perú", "Venezuela", "Ecuador", "España", "Estados Unidos", "Brasil", "Puerto Rico", "República Dominicana", "Reino Unido"];
+                        index <=> root.content-country;
+                        picked => { root.content-options-changed(); }
+                    }
+                }
+            }
+        }
+        if root.tab == 1: Section {
+            icon: Icons.waves;
+            title: "MUSIC FLOW";
+            ToggleRow {
+                title: "Reproducción automática";
+                desc: "Empieza a reproducir en cuanto se muestra una canción.";
+                checked <=> root.flow-autoplay;
+                toggled => { root.playback-options-changed(); }
+            }
+            ToggleRow {
+                title: "Avance automático";
+                desc: "Pasa a la siguiente canción cuando termina una.";
+                checked <=> root.flow-auto-next;
+                toggled => { root.playback-options-changed(); }
+            }
+            ToggleRow {
+                title: "Vista previa de la letra";
+                desc: "Muestra la línea actual de la letra en cada canción.";
+                checked <=> root.flow-lyrics;
+                toggled => { root.playback-options-changed(); }
+            }
+            ToggleRow {
+                title: "Ocultar reproducidas recientemente";
+                desc: "Omite las canciones que has escuchado hace poco.";
+                checked <=> root.flow-hide-recent;
+                toggled => { root.playback-options-changed(); }
+            }
+        }
+
+        // ---------------------------------------------------------------- Letras e IA
         if root.tab == 2: Section {
             icon: Icons.translate;
-            title: "LETRAS";
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Mostrar en letras latinas"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Agrega una línea en letras latinas bajo las letras en japonés, coreano, chino, cirílico, hindi o punyabí."; }
-                }
-                Switch {
-                    checked <=> root.lyrics-romanize;
-                    toggled => { root.lyrics-options-changed(); }
-                }
+            title: "LETRAS: ROMANIZACIÓN Y TRADUCCIÓN";
+            ToggleRow {
+                title: "Romanizar letras";
+                desc: "Muestra cómo suenan en letras latinas las canciones en japonés, coreano, chino, ruso y otros alfabetos cirílicos, hindi y punjabi. Funciona sin internet.";
+                checked <=> root.lyrics-romanize;
+                toggled => { root.lyrics-options-changed(); }
             }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Traducir automáticamente"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Traduce cada letra al abrirla. Necesita una clave del servicio de traducción."; }
-                }
-                Switch {
-                    checked <=> root.lyrics-auto-translate;
-                    toggled => { root.lyrics-options-changed(); }
-                }
-            }
-            Rectangle { height: 1px; background: Theme.border; }
-            Text { text: "Servicio de traducción"; color: Theme.text; font-size: 14px; }
             Note {
-                text: "Usa tu propia clave. OpenRouter tiene modelos gratis; DeepL tiene un plan gratis (claves que terminan en :fx). La clave se guarda cifrada en esta PC.";
+                text: "La traducción usa inteligencia artificial con tu propia clave, igual que la app del celular. OpenRouter tiene modelos gratuitos (openrouter.ai → Keys) y DeepL una cuenta gratuita (deepl.com → API).";
             }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                for name[i] in root.tr-services: PillButton {
-                    text: name;
-                    icon: "";
-                    primary: i == root.tr-service;
-                    clicked => { root.tr-service = i; }
+            Frame {
+                RowTexts {
+                    title: "Servicio de traducción";
+                    desc: "Dónde se envía la letra para traducirla.";
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    for name[i] in root.tr-services: VerticalLayout {
+                        alignment: center;
+                        Choice {
+                            text: name;
+                            selected: root.tr-service == i;
+                            clicked => {
+                                root.tr-service = i;
+                                root.save-translation(root.tr-service, root.tr-language, root.tr-model, "");
+                            }
+                        }
+                    }
                 }
             }
-            HorizontalLayout {
-                spacing: 10px;
+            SecretRow {
+                title: "Clave de " + root.tr-provider;
+                desc: "Se guarda cifrada con tu usuario de Windows.";
+                has-value: root.tr-has-key;
+                save(k) => {
+                    if (k == "") {
+                        root.clear-translation-key();
+                    } else {
+                        root.save-translation(root.tr-service, root.tr-language, root.tr-model, k);
+                    }
+                }
+            }
+            Frame {
+                RowTexts {
+                    title: "Traducir al";
+                    desc: "Idioma de la traducción.";
+                }
                 VerticalLayout {
-                    spacing: 4px;
-                    width: 120px;
-                    Text { text: "Idioma (código)"; color: Theme.text-secondary; font-size: 12px; }
-                    language := LineEdit {
-                        width: 120px;
-                        text <=> root.tr-language;
-                        placeholder-text: "es";
-                    }
-                }
-                VerticalLayout {
-                    spacing: 4px;
-                    horizontal-stretch: 1;
-                    Text { text: "Modelo (opcional)"; color: Theme.text-secondary; font-size: 12px; }
-                    LineEdit {
-                        text <=> root.tr-model;
-                        enabled: root.tr-service != 1;
-                        placeholder-text: root.tr-service == 2 ? "mistral-small-latest" : "openrouter/free";
+                    alignment: center;
+                    Dropdown {
+                        labels: root.tr-language-names;
+                        index: root.tr-language-index;
+                        picked(i) => {
+                            root.tr-language = root.tr-languages[i].code;
+                            root.save-translation(root.tr-service, root.tr-language, root.tr-model, "");
+                        }
                     }
                 }
             }
-            VerticalLayout {
-                spacing: 4px;
-                Text {
-                    text: root.tr-has-key ? "Clave (ya hay una guardada; déjalo vacío para mantenerla)" : "Clave";
-                    color: Theme.text-secondary;
-                    font-size: 12px;
-                }
-                key := LineEdit {
-                    input-type: InputType.password;
-                    placeholder-text: root.tr-has-key ? "••••••••" : "Pega aquí tu clave";
+            if root.tr-service != 1: TextRow {
+                title: "Modelo (opcional)";
+                desc: "Vacío = " + root.tr-default-model + ".";
+                value: root.tr-model;
+                placeholder: root.tr-default-model;
+                save(m) => {
+                    root.tr-model = m;
+                    root.save-translation(root.tr-service, root.tr-language, root.tr-model, "");
                 }
             }
-            HorizontalLayout {
-                spacing: 10px;
-                alignment: start;
-                PillButton {
-                    text: "Guardar";
-                    icon: Icons.play;
-                    primary: true;
-                    clicked => {
-                        root.save-translation(root.tr-service, root.tr-language, root.tr-model, key.text);
-                        key.text = "";
-                    }
-                }
-                if root.tr-has-key: PillButton {
-                    text: "Borrar clave";
-                    icon: Icons.close;
-                    clicked => { root.clear-translation-key(); }
-                }
+            ToggleRow {
+                title: "Traducir automáticamente";
+                desc: "Traduce cada letra apenas se carga (usa tu clave en cada canción).";
+                checked <=> root.lyrics-auto-translate;
+                toggled => { root.lyrics-options-changed(); }
             }
             if root.tr-status != "": Note {
                 text: root.tr-status;
                 color: Theme.text-muted;
             }
         }
-        if root.tab == 0: Section {
-            icon: Icons.smartphone;
-            title: "ECHO CONNECT";
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Conectar con el celular"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Pasa la música entre esta PC y Echo Music para Android en la misma Wi-Fi, controla una desde la otra y sincroniza tus playlists. Abre un puerto en tu red local."; }
-                }
-                Switch {
-                    checked: root.cn-enabled;
-                    toggled => { root.cn-toggled(self.checked); }
-                }
-            }
-            if root.cn-running: Note { text: "Esta PC: " + root.cn-address; }
-            if root.cn-running && root.cn-paired-name != "": VerticalLayout {
-                spacing: 10px;
-                Text {
-                    text: "Emparejada con " + root.cn-paired-name;
-                    color: Theme.text;
-                    font-size: 14px;
+
+        // ---------------------------------------------------------------- Apariencia
+        if root.tab == 6: Section {
+            icon: Icons.palette;
+            title: "APARIENCIA";
+            Frame {
+                RowTexts {
+                    title: "Color de acento";
+                    desc: "Botones, canción actual y detalles de toda la app.";
                 }
                 HorizontalLayout {
+                    horizontal-stretch: 0;
                     spacing: 8px;
-                    alignment: start;
-                    PillButton {
-                        text: "Enviar al celular";
-                        primary: true;
-                        clicked => { root.cn-send-to-phone(); }
+                    for c[i] in [#ED5564, #4F8EF7, #3DDC84, #9C6ADE, #FF8A3D, #FF5FA2, #22C3D6, #F5C542]: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 14px;
+                            background: c;
+                            border-width: root.ap-accent == i ? 3px : 0px;
+                            border-color: #FFFFFF;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.ap-accent = i;
+                                    root.appearance-changed();
+                                }
+                            }
+                        }
                     }
-                    PillButton {
-                        text: "Traer aquí";
-                        clicked => { root.cn-play-here(); }
-                    }
-                    PillButton {
-                        text: root.cn-syncing ? "Sincronizando…" : "Sincronizar";
-                        icon: Icons.refresh;
-                        clicked => { root.cn-sync(); }
-                    }
-                    PillButton {
-                        text: "Desemparejar";
-                        icon: Icons.close;
-                        clicked => { root.cn-unpair(); }
-                    }
+                }
+            }
+            ToggleRow {
+                title: "Portada animada (Canvas)";
+                desc: "En el reproductor expandido, muestra el video corto de la portada cuando la canción lo tiene (Apple Music / Tidal).";
+                checked <=> root.au-canvas;
+                toggled => { root.audio-options-changed(); }
+            }
+            Frame {
+                RowTexts {
+                    title: "Fondo";
+                    desc: "Negro puro ahorra energía en pantallas OLED; Grafito es un poco más claro.";
                 }
                 HorizontalLayout {
-                    spacing: 12px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 2px;
-                        Text { text: "Compartir la cuenta de YouTube Music"; color: Theme.text; font-size: 14px; }
-                        Note { text: "Envía tu sesión al celular emparejado para que no tengas que iniciarla allí. Funciona como una contraseña: actívalo solo con tu propio celular."; }
-                    }
-                    Switch {
-                        checked: root.cn-share-account;
-                        toggled => { root.cn-share-toggled(self.checked); }
-                    }
-                }
-            }
-            if root.cn-running && root.cn-paired-name == "" && root.cn-phones.length == 0: Note {
-                text: "Buscando celulares… Abre Echo Music en el celular, conectado a la misma Wi-Fi, y entra en Echo Connect.";
-            }
-            if root.cn-running && root.cn-paired-name == "": VerticalLayout {
-                spacing: 6px;
-                for phone[i] in root.cn-phones: HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: phone;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    PillButton {
-                        text: "Emparejar";
-                        primary: true;
-                        clicked => { root.cn-pair(i); }
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    for name[i] in ["Oscuro", "Negro puro", "Grafito"]: VerticalLayout {
+                        alignment: center;
+                        Choice {
+                            text: name;
+                            selected: root.ap-background == i;
+                            clicked => {
+                                root.ap-background = i;
+                                root.appearance-changed();
+                            }
+                        }
                     }
                 }
-            }
-            if root.cn-log != "": Text {
-                text: root.cn-log;
-                color: Theme.text-muted;
-                font-size: 12px;
-                wrap: word-wrap;
             }
         }
-        if root.tab == 1: Section {
-            icon: Icons.filter-alt;
-            title: "CONTENIDO";
-            HorizontalLayout {
-                spacing: 12px;
+
+        // ---------------------------------------------------------------- Privacidad
+        if root.tab == 3: Section {
+            icon: Icons.lock;
+            title: "PRIVACIDAD";
+            ToggleRow {
+                title: "Pausar historial";
+                desc: "Mientras está activo, lo que escuchas no se guarda en el historial, en Echo Wrapped ni en el historial de Echo Find.";
+                checked <=> root.pv-pause-history;
+                toggled => { root.playback-options-changed(); }
+            }
+            Frame {
+                RowTexts {
+                    title: "Historial de escucha";
+                    desc: root.pv-history-count + " canciones guardadas.";
+                }
                 VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Ocultar canciones explícitas"; color: Theme.text; font-size: 14px; }
-                    Note { text: "No aparecen en Inicio, búsquedas ni radios."; }
-                }
-                Switch {
-                    checked <=> root.hide-explicit;
-                    toggled => { root.content-options-changed(); }
+                    alignment: center;
+                    TextBtn {
+                        text: "Borrar";
+                        enabled: root.pv-history-count > 0;
+                        clicked => { root.confirm = "listen"; }
+                    }
                 }
             }
-            HorizontalLayout {
-                spacing: 12px;
+            Frame {
+                RowTexts {
+                    title: "Historial de Echo Find";
+                    desc: root.pv-find-count + " canciones reconocidas.";
+                }
                 VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Ocultar videos musicales"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Solo canciones en Inicio y radios. Las búsquedas siguen mostrando videos."; }
-                }
-                Switch {
-                    checked <=> root.hide-videos;
-                    toggled => { root.content-options-changed(); }
+                    alignment: center;
+                    TextBtn {
+                        text: "Borrar";
+                        enabled: root.pv-find-count > 0;
+                        clicked => { root.confirm = "find"; }
+                    }
                 }
             }
-            Text {
-                text: "Artistas bloqueados";
-                color: Theme.text;
-                font-size: 14px;
-            }
-            if root.blocked-artists.length == 0: Note { text: "Ninguno. Bloquea un artista desde el menú (⋯) de una de sus canciones."; }
-            for name[i] in root.blocked-artists: HorizontalLayout {
-                spacing: 8px;
+            if root.confirm != "": FrameColumn {
                 Text {
-                    text: name;
-                    color: Theme.text-secondary;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
+                    text: root.confirm == "listen" ? "¿Borrar el historial de escucha?" : "¿Borrar el historial de Echo Find?";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 700;
                 }
-                PillButton {
-                    text: "Desbloquear";
-                    clicked => { root.unblock-artist(i); }
+                Note { text: "No se puede deshacer."; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 4px;
+                    TextBtn {
+                        text: "Cancelar";
+                        tint: Theme.text-secondary;
+                        clicked => { root.confirm = ""; }
+                    }
+                    TextBtn {
+                        text: "Borrar";
+                        clicked => {
+                            root.settings-action(root.confirm == "listen" ? "clear-listen" : "clear-find");
+                            root.confirm = "";
+                        }
+                    }
                 }
             }
-            Text {
-                text: "No me gusta";
-                color: Theme.text;
-                font-size: 14px;
+        }
+        if root.tab == 3: Section {
+            icon: Icons.block;
+            title: "BLOQUEOS";
+            Note {
+                text: "Los artistas bloqueados y las canciones marcadas con \"No me gusta\" no aparecen en Inicio, Descubrir, búsquedas ni radios. Usa el menú de tres puntos de una canción o la ficha del artista.";
             }
-            if root.disliked-songs.length == 0: Note { text: "Ninguna. Usa «No me gusta» en el menú (⋯) de una canción para no verla más."; }
-            for title[i] in root.disliked-songs: HorizontalLayout {
-                spacing: 8px;
+            FrameColumn {
                 Text {
-                    text: title;
-                    color: Theme.text-secondary;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
+                    text: "Artistas bloqueados (" + root.blocked-artists.length + ")";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 700;
                 }
-                PillButton {
-                    text: "Quitar";
-                    clicked => { root.undislike(i); }
+                if root.blocked-artists.length == 0: Text {
+                    text: "No has bloqueado artistas.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                }
+                for name[i] in root.blocked-artists: HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: name;
+                        color: Theme.text-secondary;
+                        font-size: 12px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    TextBtn {
+                        text: "Desbloquear";
+                        clicked => { root.unblock-artist(i); }
+                    }
+                }
+            }
+            FrameColumn {
+                Text {
+                    text: "Canciones con \"No me gusta\" (" + root.disliked-songs.length + ")";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 700;
+                }
+                if root.disliked-songs.length == 0: Text {
+                    text: "No has descartado canciones.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                }
+                for title[i] in root.disliked-songs: HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: title;
+                        color: Theme.text-secondary;
+                        font-size: 12px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    TextBtn {
+                        text: "Quitar";
+                        clicked => { root.undislike(i); }
+                    }
                 }
             }
         }
         if root.tab == 3: Section {
             icon: Icons.backup;
             title: "COPIA DE SEGURIDAD";
-            Note { text: "Guarda en un .zip tus playlists, favoritos, historial, estadísticas, ajustes, ecualizador y bloqueos. Es el mismo formato de la versión anterior de Echo Music. No incluye tu cuenta de YouTube ni las claves."; }
+            Note {
+                text: "Guarda en un archivo .zip tus playlists, favoritos, historial, estadísticas, ajustes, ecualizador y bloqueos. No incluye tu sesión de YouTube, las descargas ni las claves.";
+            }
             HorizontalLayout {
-                spacing: 10px;
+                spacing: 12px;
                 alignment: start;
-                PillButton {
-                    text: "Crear copia…";
-                    primary: true;
+                Btn {
+                    text: "Exportar copia";
                     clicked => { root.backup-export(); }
                 }
-                PillButton {
-                    text: "Restaurar copia…";
+                Btn {
+                    text: "Importar copia";
+                    outlined: true;
+                    fg: Theme.text;
+                    line: Theme.border;
                     clicked => { root.backup-import(); }
                 }
             }
-        }
-        if root.tab == 3: Section {
-            icon: Icons.history;
-            title: "CUENTAS DE ESCUCHA";
-            Note { text: "Guarda lo que escuchas en Last.fm o ListenBrainz. Una canción cuenta al oír la mitad o 4 minutos. Las claves se guardan cifradas en esta PC."; }
-            Text { text: "ListenBrainz"; color: Theme.text; font-size: 14px; }
-            HorizontalLayout {
-                spacing: 10px;
-                lb-token := LineEdit {
-                    horizontal-stretch: 1;
-                    input-type: InputType.password;
-                    placeholder-text: root.lb-connected ? "Conectado (pega otro token para cambiarlo)" : "Pega tu token de listenbrainz.org/settings";
-                }
-                PillButton {
-                    text: "Guardar";
-                    primary: true;
-                    clicked => {
-                        root.listenbrainz-save(lb-token.text);
-                        lb-token.text = "";
-                    }
-                }
-                if root.lb-connected: PillButton {
-                    text: "Desconectar";
-                    icon: Icons.close;
-                    clicked => { root.listenbrainz-save(""); }
-                }
-            }
-            Rectangle { height: 1px; background: Theme.border; }
             Text {
-                text: root.lf-user != "" ? "Last.fm: conectado como " + root.lf-user : "Last.fm";
-                color: Theme.text;
-                font-size: 14px;
-            }
-            Note { text: "Crea una cuenta de API en last.fm/api/account/create y pega aquí su API key y su secret."; }
-            HorizontalLayout {
-                spacing: 10px;
-                lf-key := LineEdit {
-                    horizontal-stretch: 1;
-                    text: root.lf-api-key;
-                    placeholder-text: "API key";
-                }
-                lf-secret := LineEdit {
-                    horizontal-stretch: 1;
-                    input-type: InputType.password;
-                    placeholder-text: root.lf-has-secret ? "Secret (ya guardado)" : "Secret";
-                }
-                PillButton {
-                    text: "Guardar";
-                    clicked => {
-                        root.lastfm-save-keys(lf-key.text, lf-secret.text);
-                        lf-secret.text = "";
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 10px;
-                alignment: start;
-                if root.lf-user == "" && !root.lf-pending: PillButton {
-                    text: "Conectar con Last.fm";
-                    primary: true;
-                    clicked => { root.lastfm-connect(); }
-                }
-                if root.lf-pending: PillButton {
-                    text: "Ya lo autoricé";
-                    primary: true;
-                    clicked => { root.lastfm-finish(); }
-                }
-                if root.lf-user != "" || root.lf-pending: PillButton {
-                    text: "Desconectar";
-                    icon: Icons.close;
-                    clicked => { root.lastfm-disconnect(); }
-                }
+                text: "Al importar se reemplazan esos datos por los de la copia.";
+                color: Theme.text-muted;
+                font-size: 11px;
             }
         }
-        if root.tab == 3: Section {
-            icon: Icons.trending-up;
-            title: "ESTADÍSTICAS";
-            HorizontalLayout {
-                spacing: 12px;
+
+        // ---------------------------------------------------------------- Sistema
+        if root.tab == 4: Section {
+            icon: Icons.refresh;
+            title: "SESIÓN Y ALMACENAMIENTO";
+            Frame {
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    alignment: center;
                     spacing: 2px;
-                    Text { text: "Echo Wrapped"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Tus minutos, artistas y canciones más escuchadas en esta PC."; }
+                    Text {
+                        text: "Biblioteca Local";
+                        color: Theme.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.st-library-path;
+                        color: Theme.text-secondary;
+                        font-size: 11px;
+                        font-family: "Consolas";
+                        wrap: word-wrap;
+                    }
                 }
-                PillButton {
-                    text: "Ver";
+                VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        text: "Abrir";
+                        small: true;
+                        outlined: true;
+                        clicked => { root.settings-action("open-library"); }
+                    }
+                }
+            }
+            Frame {
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 0;
+                            text: "Carpeta de Descargas";
+                            color: Theme.text;
+                            font-size: 14px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: root.st-downloads-summary;
+                            color: Theme.accent;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: root.st-downloads-path;
+                        color: Theme.text-secondary;
+                        font-size: 11px;
+                        font-family: "Consolas";
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
                     horizontal-stretch: 0;
-                    clicked => { root.show-wrapped(); }
+                    spacing: 8px;
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            text: "Cambiar";
+                            small: true;
+                            outlined: true;
+                            clicked => { root.settings-action("change-downloads"); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            text: "Abrir";
+                            small: true;
+                            outlined: true;
+                            clicked => { root.settings-action("open-downloads"); }
+                        }
+                    }
+                    if root.st-downloads-custom: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 32px;
+                            height: 32px;
+                            border-radius: 16px;
+                            background: reset.has-hover ? Theme.surface : transparent;
+                            Icon {
+                                d: Icons.restart;
+                                size: 18px;
+                                tint: Theme.text-secondary;
+                            }
+                            reset := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.settings-action("reset-downloads"); }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Btn {
+                    text: "Rotar Sesión de Visitante (Anti-Bot)";
+                    icon: Icons.refresh;
+                    busy: root.st-visitor-status == "Renovando sesión con YouTube...";
+                    clicked => { root.settings-action("rotate-visitor"); }
+                }
+                if root.st-visitor-status != "": Text {
+                    text: root.st-visitor-status;
+                    color: root.st-visitor-status == "¡Sesión de visitante renovada con éxito!" ? #4CAF50 : Theme.text-secondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
                 }
             }
         }
         if root.tab == 4: Section {
-            icon: Icons.computer;
-            title: "VENTANA Y SISTEMA";
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Cerrar a la bandeja"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Al cerrar la ventana, Echo Music sigue sonando junto al reloj. Para salir, usa el menú del icono."; }
+            icon: Icons.keyboard;
+            title: "INTEGRACIÓN DEL SISTEMA Y ATAJOS";
+            ToggleRow {
+                title: "Minimizar a la Bandeja del Sistema";
+                desc: "Al cerrar o minimizar la ventana, la música continúa reproduciéndose en segundo plano junto al reloj de Windows.";
+                checked <=> root.sys-tray;
+                toggled => { root.system-options-changed(); }
+            }
+            ToggleRow {
+                title: "Teclas Multimedia Globales";
+                desc: "Las teclas de reproducir, siguiente y anterior del teclado controlan Echo Music aunque estés en otro programa o la ventana esté en la bandeja.";
+                checked <=> root.sys-media-keys;
+                toggled => { root.system-options-changed(); }
+            }
+            ToggleRow {
+                title: "Pausar al desconectar los audífonos";
+                desc: "Si se apagan o desconectan tus audífonos Bluetooth o con cable, la música se pausa en vez de salir por las bocinas.";
+                checked <=> root.sys-headphones-pause;
+                toggled => { root.system-options-changed(); }
+            }
+            if root.sys-headphones-pause: ToggleRow {
+                title: "Seguir al reconectarlos";
+                desc: "Cuando esos mismos audífonos vuelven (en menos de 30 minutos), la música continúa sola.";
+                checked <=> root.sys-headphones-resume;
+                toggled => { root.system-options-changed(); }
+            }
+            ToggleRow {
+                title: "Isla dinámica";
+                desc: "Una píldora arriba de la pantalla, encima de cualquier programa. Pasa el mouse para ver el reproductor, la cola, los controles y la letra.";
+                checked <=> root.sys-island;
+                toggled => { root.system-options-changed(); }
+            }
+            if root.sys-island: ToggleRow {
+                title: "Ocultar en pantalla completa";
+                desc: "Se esconde mientras juegas o ves un video a pantalla completa.";
+                checked <=> root.sys-island-fullscreen;
+                toggled => { root.system-options-changed(); }
+            }
+            if root.sys-island: ToggleRow {
+                title: "Mostrar sin música";
+                desc: "Deja la hora visible aunque no suene nada.";
+                checked <=> root.sys-island-idle;
+                toggled => { root.system-options-changed(); }
+            }
+            ToggleRow {
+                title: "Iniciar con Windows";
+                desc: root.sys-startup-supported
+                    ? "Echo Music se abre solo al encender la PC."
+                    : "Disponible en la versión instalada (no al abrirla con run-desktop.bat).";
+                enabled: root.sys-startup-supported || root.sys-startup;
+                checked <=> root.sys-startup;
+                toggled => { root.system-options-changed(); }
+            }
+            if root.sys-startup: ToggleRow {
+                title: "Abrir en la bandeja";
+                desc: "Al iniciar con Windows queda junto al reloj, sin mostrar la ventana.";
+                checked <=> root.sys-start-minimized;
+                toggled => { root.system-options-changed(); }
+            }
+            ToggleRow {
+                title: "Estado en Discord";
+                desc: "Muestra en tu perfil de Discord lo que escuchas, si Discord está abierto.";
+                checked <=> root.sys-discord;
+                toggled => { root.system-options-changed(); }
+            }
+            VerticalLayout {
+                padding-top: 4px;
+                spacing: 0px;
+                Caption { text: "ATAJOS DE TECLADO RÁPIDOS"; }
+                Rectangle { height: 8px; }
+                ShortcutRow { key: "Espacio"; desc: "Reproducir / Pausar"; }
+                ShortcutRow { key: "← / →"; desc: "Retroceder / Adelantar 5 segundos"; }
+                ShortcutRow { key: "↑ / ↓"; desc: "Subir / Bajar volumen (5%)"; }
+                ShortcutRow { key: "M"; desc: "Silenciar / Desilenciar (Mute)"; }
+                ShortcutRow { key: "N / P"; desc: "Pista siguiente / Pista anterior"; }
+                ShortcutRow { key: "L"; desc: "Agregar / Quitar de Favoritos"; }
+                ShortcutRow { key: "S / R"; desc: "Alternar Aleatorio / Repetición"; }
+                ShortcutRow { key: "Ctrl + F"; desc: "Enfocar barra de búsqueda"; }
+                ShortcutRow { key: "Ctrl + M"; desc: "Abrir el mini reproductor"; }
+                ShortcutRow { key: "Ctrl + W"; desc: "Ocultar la ventana"; }
+                ShortcutRow { key: "Ctrl + Q"; desc: "Salir de Echo Music"; }
+                ShortcutRow { key: "Esc"; desc: "Cerrar modal / vista expandida"; }
+            }
+        }
+        if root.tab == 4: Section {
+            icon: Icons.system-update;
+            title: "ACTUALIZACIONES";
+            Frame {
+                RowTexts {
+                    title: "Versión " + root.upd-version;
+                    desc: root.upd-message != "" ? root.upd-message : "Busca versiones nuevas de Echo Music.";
                 }
-                Switch {
-                    checked <=> root.sys-tray;
-                    toggled => { root.system-options-changed(); }
+                if root.upd-ready: VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Reiniciar y actualizar";
+                        clicked => { root.upd-restart(); }
+                    }
+                }
+                if root.upd-page && !root.upd-ready: VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Descargar";
+                        clicked => { root.upd-open-page(); }
+                    }
+                }
+                if root.upd-checking: VerticalLayout {
+                    alignment: center;
+                    Spinner { size: 16px; }
+                }
+                if !root.upd-checking: VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Buscar ahora";
+                        clicked => { root.upd-check-now(); }
+                    }
                 }
             }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Iniciar con Windows"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Abre Echo Music al encender la PC."; }
-                }
-                Switch {
-                    enabled: root.sys-startup-supported;
-                    checked <=> root.sys-startup;
-                    toggled => { root.system-options-changed(); }
-                }
+            ToggleRow {
+                title: "Buscar al iniciar";
+                desc: "Al abrir Echo Music y cada pocas horas mientras está abierto.";
+                checked <=> root.upd-check;
+                toggled => { root.upd-options-changed(); }
             }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Iniciar en la bandeja"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Al iniciar con Windows, no muestra la ventana."; }
-                }
-                Switch {
-                    enabled: root.sys-startup && root.sys-startup-supported;
-                    checked <=> root.sys-start-minimized;
-                    toggled => { root.system-options-changed(); }
-                }
+            ToggleRow {
+                title: "Instalar actualizaciones solas";
+                desc: root.upd-can-auto
+                    ? "La descarga en segundo plano y la instala sin pedir permisos al cerrar Echo Music, o sola si está en la bandeja sin sonar nada."
+                    : "Solo en la versión instalada con el instalador. Aquí solo te avisa y abre la página de descarga.";
+                checked <=> root.upd-auto;
+                toggled => { root.upd-options-changed(); }
             }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Isla dinámica"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Una píldora arriba de la pantalla con la canción; al pasar el mouse muestra los controles."; }
+        }
+
+        // ---------------------------------------------------------------- Acerca de
+        if root.tab == 5: Section {
+            icon: Icons.speed;
+            title: "MOTOR DE REPRODUCCIÓN";
+            VerticalLayout {
+                InfoRow { label: "Motor de Audio"; value: "rodio + Symphonia (Nativo, Rust)"; }
+                InfoRow { label: "Resolución de Stream"; value: "VisionOS Direct AAC (128 kbps) + yt-dlp"; }
+                InfoRow { label: "Proxy Local"; value: "Sin proxy: descarga directa con cabeceras y Range 206"; }
+                InfoRow {
+                    label: "Sesión Activa";
+                    value: root.st-visitor-active ? "Visitor Token Activo (YouTube Music)" : "Sesión pendiente";
                 }
-                Switch {
-                    checked <=> root.sys-island;
-                    toggled => { root.system-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Ocultar la isla en pantalla completa"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Mientras juegas o ves un video en pantalla completa."; }
-                }
-                Switch {
-                    enabled: root.sys-island;
-                    checked <=> root.sys-island-fullscreen;
-                    toggled => { root.system-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Mostrar la isla sin música"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Muestra la hora cuando no suena nada."; }
-                }
-                Switch {
-                    enabled: root.sys-island;
-                    checked <=> root.sys-island-idle;
-                    toggled => { root.system-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Estado en Discord"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Muestra en tu perfil de Discord lo que escuchas, si Discord está abierto."; }
-                }
-                Switch {
-                    checked <=> root.sys-discord;
-                    toggled => { root.system-options-changed(); }
-                }
-            }
-            if !root.sys-startup-supported: Note {
-                text: "\"Iniciar con Windows\" funciona en la versión instalada.";
-            }
-            Rectangle { height: 1px; background: Theme.border; }
-            Text { text: "Atajos de teclado"; color: Theme.text; font-size: 14px; }
-            Note {
-                text: "Espacio: reproducir o pausar · ← →: 5 s atrás o adelante · ↑ ↓: volumen · M: silencio · N / P: siguiente o anterior · L: me gusta · S: aleatorio · R: repetir · Ctrl+F: buscar · Ctrl+M: mini reproductor · Ctrl+W: ocultar · Ctrl+Q: salir · Esc: cerrar paneles. Las letras no funcionan mientras escribes en un campo.";
             }
         }
         if root.tab == 5: Section {
             icon: Icons.info;
-            title: "ACERCA DE";
-            Text { text: root.upd-version; color: Theme.text; font-size: 14px; }
-            if root.upd-message != "": Note { text: root.upd-message; }
-            HorizontalLayout {
-                spacing: 10px;
-                alignment: start;
-                PillButton {
-                    text: root.upd-checking ? "Buscando…" : "Buscar ahora";
-                    clicked => { root.upd-check-now(); }
-                }
-                if root.upd-ready: PillButton {
-                    text: "Reiniciar y actualizar";
-                    primary: true;
-                    clicked => { root.upd-restart(); }
-                }
-                if root.upd-page: PillButton {
-                    text: "Ver novedades";
-                    clicked => { root.upd-open-page(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Buscar actualizaciones"; color: Theme.text; font-size: 14px; }
-                    Note { text: "Al abrir Echo Music y cada pocas horas."; }
-                }
-                Switch {
-                    checked <=> root.upd-check;
-                    toggled => { root.upd-options-changed(); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text { text: "Instalarlas solas"; color: Theme.text; font-size: 14px; }
-                    Note {
-                        text: root.upd-can-auto
-                            ? "Se descargan y se instalan al cerrar Echo Music, sin preguntar."
-                            : "Solo la versión instalada se actualiza sola.";
-                    }
-                }
-                Switch {
-                    checked <=> root.upd-auto;
-                    toggled => { root.upd-options-changed(); }
-                }
+            title: "ACERCA DE ECHO MUSIC DESKTOP";
+            VerticalLayout {
+                InfoRow { label: "Versión"; value: root.upd-version + " Desktop (Edición Nothing OS 5.0)"; }
+                InfoRow { label: "Framework"; value: "Slint 1.19 & Rust (nativo)"; }
+                InfoRow { label: "Licencia"; value: "GPL-3.0 Open Source"; }
+                InfoRow { label: "Diseño UI"; value: "Inspirado en Nothing OS 5.0 (Dark Minimalist & Dot Matrix)"; }
             }
         }
     }

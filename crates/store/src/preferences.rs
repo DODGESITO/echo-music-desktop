@@ -77,6 +77,21 @@ pub enum Flag {
     /// Look for new versions on GitHub, and install them silently when Echo Music closes.
     CheckUpdates,
     AutoInstallUpdates,
+    /// The keyboard's play/next/previous keys work while another program is in front.
+    GlobalMediaKeys,
+    /// A song that can't be loaded or played is skipped.
+    AutoSkipOnError,
+    /// Hide YouTube Shorts lists from Home and search.
+    HideShorts,
+    /// Music Flow: play as soon as a song shows, go on when it ends, show its lyric line, and
+    /// leave out songs heard lately.
+    FlowAutoplay,
+    FlowAutoNext,
+    FlowLyrics,
+    FlowHideRecent,
+    /// Pause when the headphones go away, and go on when the same ones come back.
+    PauseOnHeadphonesDisconnect,
+    ResumeOnHeadphonesReconnect,
 }
 
 impl Flag {
@@ -94,6 +109,15 @@ impl Flag {
             Flag::ShowCanvas => "showCanvas",
             Flag::CheckUpdates => "checkUpdates",
             Flag::AutoInstallUpdates => "autoInstallUpdates",
+            Flag::GlobalMediaKeys => "globalMediaKeys",
+            Flag::AutoSkipOnError => "autoSkipOnError",
+            Flag::HideShorts => "hideShorts",
+            Flag::FlowAutoplay => "flowAutoplay",
+            Flag::FlowAutoNext => "flowAutoNext",
+            Flag::FlowLyrics => "flowLyrics",
+            Flag::FlowHideRecent => "flowHideRecent",
+            Flag::PauseOnHeadphonesDisconnect => "pauseOnHeadphonesDisconnect",
+            Flag::ResumeOnHeadphonesReconnect => "resumeOnHeadphonesReconnect",
         }
     }
 
@@ -101,7 +125,7 @@ impl Flag {
     fn default(self) -> bool {
         !matches!(
             self,
-            Flag::SponsorBlock | Flag::HideExplicit | Flag::HideVideoSongs
+            Flag::SponsorBlock | Flag::HideExplicit | Flag::HideVideoSongs | Flag::HideShorts
         )
     }
 }
@@ -175,8 +199,49 @@ impl Preferences {
     }
 
     /// "Pausar historial" in settings.
+    /// "HIGH" (best AAC, ~128 kbps) or "LOW" (~48 kbps), like Kotlin `audioQuality`.
+    pub fn low_audio_quality(&self) -> bool {
+        self.str_or("audioQuality", "HIGH") == "LOW"
+    }
+
+    pub fn set_low_audio_quality(&mut self, low: bool) {
+        self.values.insert(
+            "audioQuality".into(),
+            Value::from(if low { "LOW" } else { "HIGH" }),
+        );
+    }
+
+    /// Language and country of YouTube Music content ("" = same as Windows).
+    pub fn content_locale(&self) -> (String, String) {
+        (
+            self.str_or("contentLanguage", ""),
+            self.str_or("contentCountry", ""),
+        )
+    }
+
+    pub fn set_content_locale(&mut self, language: &str, country: &str) {
+        self.values
+            .insert("contentLanguage".into(), Value::from(language));
+        self.values
+            .insert("contentCountry".into(), Value::from(country));
+    }
+
+    /// Version the user chose to skip in the update notice.
+    pub fn skipped_update(&self) -> String {
+        self.str_or("skippedUpdateVersion", "")
+    }
+
+    pub fn set_skipped_update(&mut self, version: &str) {
+        self.values
+            .insert("skippedUpdateVersion".into(), Value::from(version));
+    }
+
     pub fn pause_history(&self) -> bool {
         self.bool_or("pauseHistory", false)
+    }
+
+    pub fn set_pause_history(&mut self, on: bool) {
+        self.values.insert("pauseHistory".into(), Value::from(on));
     }
 
     pub fn window_size(&self) -> (u32, u32) {

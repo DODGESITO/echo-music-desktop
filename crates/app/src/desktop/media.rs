@@ -3,6 +3,7 @@
 //! keyboard media keys here, even while the window is hidden. Port of `WindowsMediaControls`.
 
 use super::Command;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::Duration;
 use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
 use windows::Media::{
@@ -15,6 +16,22 @@ use windows::Storage::Streams::RandomAccessStreamReference;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::core::{HSTRING, Ref};
+
+/// "Teclas Multimedia Globales": off, the media keys only work while Echo Music is in front.
+static GLOBAL_KEYS: AtomicBool = AtomicBool::new(true);
+/// Our window, to tell whether it is in front.
+static WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+pub fn set_global_keys(on: bool) {
+    GLOBAL_KEYS.store(on, Ordering::Relaxed);
+}
+
+fn keys_allowed() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: a plain query with no arguments.
+    GLOBAL_KEYS.load(Ordering::Relaxed)
+        || unsafe { GetForegroundWindow() }.0 as isize == WINDOW.load(Ordering::Relaxed)
+}
 
 pub struct MediaPanel {
     controls: SystemMediaTransportControls,
@@ -30,6 +47,7 @@ fn span(d: Duration) -> TimeSpan {
 
 impl MediaPanel {
     pub fn start(hwnd: isize) -> windows::core::Result<Self> {
+        WINDOW.store(hwnd, Ordering::Relaxed);
         let interop = windows::core::factory::<
             SystemMediaTransportControls,
             ISystemMediaTransportControlsInterop,
@@ -53,7 +71,9 @@ impl MediaPanel {
                     SystemMediaTransportControlsButton::Stop => Command::Pause,
                     _ => return Ok(()),
                 };
-                super::command(command);
+                if keys_allowed() {
+                    super::command(command);
+                }
                 Ok(())
             },
         ))?;

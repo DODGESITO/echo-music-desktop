@@ -65,6 +65,36 @@ impl Downloads {
         &self.folder
     }
 
+    /// The folder used when the user never chose one.
+    pub fn default_folder(&self) -> PathBuf {
+        self.config_dir().join("downloads")
+    }
+
+    fn config_dir(&self) -> &Path {
+        self.index_path.parent().unwrap_or(Path::new("."))
+    }
+
+    /// "Carpeta de Descargas": new downloads go to `folder` (`None` = back to the default).
+    /// Songs already downloaded stay where they are and keep playing.
+    pub fn set_folder(&mut self, folder: Option<PathBuf>) -> io::Result<()> {
+        let config = self.config_dir().join("storage_config.json");
+        let folder = match folder {
+            Some(f) => {
+                std::fs::create_dir_all(&f)?;
+                std::fs::write(&config, f.to_string_lossy().as_bytes())?;
+                f
+            }
+            None => {
+                if config.exists() {
+                    std::fs::remove_file(&config)?;
+                }
+                self.default_folder()
+            }
+        };
+        self.folder = folder;
+        Ok(())
+    }
+
     /// The file for `id` in the download folder (it may not exist yet).
     pub fn target(&self, id: &str) -> PathBuf {
         self.folder.join(format!("{id}.m4a"))
@@ -138,6 +168,23 @@ mod tests {
         assert!(!dir.join("downloads").join("abc.m4a").exists());
         let text = std::fs::read_to_string(dir.join("downloads.json")).unwrap();
         assert!(text.contains("gone") && !text.contains("\"abc\""));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn changes_and_restores_the_folder() {
+        let dir = std::env::temp_dir().join(format!("echo-dl-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut downloads = Downloads::load(&dir).unwrap();
+        assert_eq!(downloads.folder(), dir.join("downloads"));
+        let other = dir.join("music");
+        downloads.set_folder(Some(other.clone())).unwrap();
+        assert_eq!(Downloads::load(&dir).unwrap().folder(), other);
+        downloads.set_folder(None).unwrap();
+        assert_eq!(
+            Downloads::load(&dir).unwrap().folder(),
+            dir.join("downloads")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -5,6 +5,8 @@ mod discord;
 #[cfg(windows)]
 pub mod folder;
 #[cfg(windows)]
+pub mod headphones;
+#[cfg(windows)]
 mod media;
 #[cfg(windows)]
 pub mod native;
@@ -244,6 +246,11 @@ pub fn show_settings(app: &App, ui: &AppWindow) {
     ui.set_sys_island_fullscreen(p.flag(Flag::IslandHideFullscreen));
     ui.set_sys_island_idle(p.flag(Flag::IslandShowIdle));
     ui.set_sys_discord(p.flag(Flag::DiscordPresence));
+    ui.set_sys_media_keys(p.flag(Flag::GlobalMediaKeys));
+    ui.set_sys_headphones_pause(p.flag(Flag::PauseOnHeadphonesDisconnect));
+    ui.set_sys_headphones_resume(p.flag(Flag::ResumeOnHeadphonesReconnect));
+    #[cfg(windows)]
+    media::set_global_keys(p.flag(Flag::GlobalMediaKeys));
 }
 
 /// A switch in "Ventana y sistema" changed.
@@ -255,6 +262,15 @@ pub fn options_changed(app: &mut App, ui: &AppWindow) {
     p.set_flag(Flag::IslandHideFullscreen, ui.get_sys_island_fullscreen());
     p.set_flag(Flag::IslandShowIdle, ui.get_sys_island_idle());
     p.set_flag(Flag::DiscordPresence, ui.get_sys_discord());
+    p.set_flag(Flag::GlobalMediaKeys, ui.get_sys_media_keys());
+    p.set_flag(
+        Flag::PauseOnHeadphonesDisconnect,
+        ui.get_sys_headphones_pause(),
+    );
+    p.set_flag(
+        Flag::ResumeOnHeadphonesReconnect,
+        ui.get_sys_headphones_resume(),
+    );
     app.prefs_dirty = true;
     let wanted = ui.get_sys_startup();
     if wanted != startup::is_enabled()

@@ -96,9 +96,9 @@ fn apply_equalizer(app: &App, ui: &AppWindow) {
     ui.set_eq_gains(ModelRc::new(VecModel::from(eq.gains().to_vec())));
     ui.set_au_equalizer(
         if eq.enabled {
-            format!("Activado: {}.", eq.current_preset_name)
+            format!("Activo: Preset \"{}\"", eq.current_preset_name)
         } else {
-            "Desactivado.".into()
+            "Desactivado (Respuesta Plana)".into()
         }
         .into(),
     );

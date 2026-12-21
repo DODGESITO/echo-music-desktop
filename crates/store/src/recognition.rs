@@ -64,6 +64,12 @@ impl RecognitionHistory {
         write_json(&self.path, &self.file)
     }
 
+    /// "Historial de Echo Find" → Borrar.
+    pub fn clear(&mut self) -> io::Result<()> {
+        self.file.songs.clear();
+        write_json(&self.path, &self.file)
+    }
+
     pub fn remove(&mut self, index: usize) -> io::Result<()> {
         if index < self.file.songs.len() {
             self.file.songs.remove(index);

@@ -1110,8 +1110,35 @@ pub fn show(app: &App, ui: &AppWindow) {
         .into(),
     );
     ui.set_cn_share_account(c.settings.share_account);
+    // "En esta red · Última sincronización HH:mm", like Kotlin.
+    let online = c
+        .peers
+        .iter()
+        .any(|p| Some(&p.id) == c.settings.paired_peer_id.as_ref());
+    let mut note = if online {
+        "En esta red".to_string()
+    } else {
+        "No aparece en la red ahora".to_string()
+    };
+    if c.settings.last_sync_at_ms > 0 {
+        let local = c.settings.last_sync_at_ms / 60_000 + crate::scrobble::local_offset_minutes();
+        let minute = local.rem_euclid(1440);
+        note.push_str(&format!(
+            " · Última sincronización {:02}:{:02}",
+            minute / 60,
+            minute % 60
+        ));
+    }
+    ui.set_cn_paired_note(note.into());
     let phones: Vec<SharedString> = c.peers.iter().map(|p| p.name.as_str().into()).collect();
     ui.set_cn_phones(ModelRc::new(VecModel::from(phones)));
+    let hosts: Vec<SharedString> = c
+        .peers
+        .iter()
+        .map(|p| format!("Celular en esta red · {}", p.host).into())
+        .collect();
+    ui.set_cn_phone_hosts(ModelRc::new(VecModel::from(hosts)));
+    ui.set_cn_device(c.device_name().into());
     ui.set_cn_log(
         c.log
             .iter()

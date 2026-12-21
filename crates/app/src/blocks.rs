@@ -1,9 +1,65 @@
-//! What the user chose not to see: blocked artists, "No me gusta" songs, explicit songs and
-//! music videos (port of the Kotlin `applyContentFilters` and `ContentBlockStore`).
+//! What the user chose not to see: blocked artists, "No me gusta" songs, explicit songs, music
+//! videos and Shorts, plus the language and country of the content (port of the Kotlin
+//! `applyContentFilters`, `applyContentLocale` and `ContentBlockStore`).
 
 use crate::{App, AppWindow, show_toast};
-use store::{DislikedSong, Flag};
-use ytmusic::{Item, ItemKind, Song};
+use store::{DislikedSong, Flag, Preferences};
+use ytmusic::{Item, ItemKind, Locale, Song};
+
+/// "Idioma del contenido" choices: code and label ("" = same as Windows).
+pub const LANGUAGES: [(&str, &str); 10] = [
+    ("", "Igual que Windows"),
+    ("es", "Español"),
+    ("es-419", "Español (Latinoamérica)"),
+    ("en", "English"),
+    ("pt-BR", "Português (Brasil)"),
+    ("fr", "Français"),
+    ("de", "Deutsch"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+];
+
+/// "País del contenido" choices.
+pub const COUNTRIES: [(&str, &str); 14] = [
+    ("", "Igual que Windows"),
+    ("MX", "México"),
+    ("CO", "Colombia"),
+    ("AR", "Argentina"),
+    ("CL", "Chile"),
+    ("PE", "Perú"),
+    ("VE", "Venezuela"),
+    ("EC", "Ecuador"),
+    ("ES", "España"),
+    ("US", "Estados Unidos"),
+    ("BR", "Brasil"),
+    ("PR", "Puerto Rico"),
+    ("DO", "República Dominicana"),
+    ("GB", "Reino Unido"),
+];
+
+/// The locale YouTube Music answers in: the chosen language/country, or Windows' own.
+pub fn content_locale(prefs: &Preferences) -> Locale {
+    let system = Locale::from_tag(&sys_locale::get_locale().unwrap_or_else(|| "es-US".into()));
+    let (language, country) = prefs.content_locale();
+    Locale {
+        hl: if language.is_empty() {
+            system.hl
+        } else {
+            language
+        },
+        gl: if country.is_empty() {
+            system.gl
+        } else {
+            country
+        },
+    }
+}
+
+/// A YouTube Shorts list (their ids start with "SS").
+fn is_shorts(item: &Item) -> bool {
+    item.kind == ItemKind::Playlist && item.id.trim_start_matches("VL").starts_with("SS")
+}
 
 /// True if the song can be shown and played. `keep_videos`: searches still show videos.
 pub fn allowed(app: &App, song: &Song, keep_videos: bool) -> bool {
@@ -46,7 +102,7 @@ pub fn filter_items(app: &App, items: &[Item]) -> Vec<Item> {
                 .blocks
                 .as_ref()
                 .is_some_and(|b| b.is_artist_blocked(Some(&item.id), &item.title)),
-            _ => true,
+            _ => !(app.prefs.flag(Flag::HideShorts) && is_shorts(item)),
         })
         .cloned()
         .collect()
@@ -142,12 +198,46 @@ pub fn show_settings(app: &App, ui: &AppWindow) {
     ui.set_disliked_songs(slint::ModelRc::new(slint::VecModel::from(songs)));
     ui.set_hide_explicit(app.prefs.flag(Flag::HideExplicit));
     ui.set_hide_videos(app.prefs.flag(Flag::HideVideoSongs));
+    ui.set_hide_shorts(app.prefs.flag(Flag::HideShorts));
+    let (language, country) = app.prefs.content_locale();
+    let index = |list: &[(&str, &str)], code: &str| {
+        list.iter().position(|(c, _)| *c == code).unwrap_or(0) as i32
+    };
+    ui.set_content_language(index(&LANGUAGES, &language));
+    ui.set_content_country(index(&COUNTRIES, &country));
 }
 
+/// Filters or locale changed: saves them and loads Inicio, Explorar and the search again.
 pub fn options_changed(app: &mut App, ui: &AppWindow) {
+    let before = (
+        app.prefs.flag(Flag::HideExplicit),
+        app.prefs.flag(Flag::HideVideoSongs),
+        app.prefs.flag(Flag::HideShorts),
+        app.prefs.content_locale(),
+    );
     app.prefs
         .set_flag(Flag::HideExplicit, ui.get_hide_explicit());
     app.prefs
         .set_flag(Flag::HideVideoSongs, ui.get_hide_videos());
+    app.prefs.set_flag(Flag::HideShorts, ui.get_hide_shorts());
+    let pick =
+        |list: &[(&'static str, &str)], i: i32| list.get(i.max(0) as usize).map_or("", |c| c.0);
+    app.prefs.set_content_locale(
+        pick(&LANGUAGES, ui.get_content_language()),
+        pick(&COUNTRIES, ui.get_content_country()),
+    );
+    let after = (
+        app.prefs.flag(Flag::HideExplicit),
+        app.prefs.flag(Flag::HideVideoSongs),
+        app.prefs.flag(Flag::HideShorts),
+        app.prefs.content_locale(),
+    );
     app.prefs_dirty = true;
+    if before == after {
+        return;
+    }
+    if before.3 != after.3 {
+        app.yt.set_locale(content_locale(&app.prefs));
+    }
+    crate::reload_content(app, ui);
 }

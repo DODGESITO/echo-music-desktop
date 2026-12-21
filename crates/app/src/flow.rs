@@ -14,6 +14,8 @@ const MAX_FETCHES_PER_LOAD: u32 = 3;
 const MAX_FEED_SIZE: usize = 300;
 const SEEDS_PER_BATCH: usize = 2;
 const SEED_LIMIT: usize = 6;
+/// Songs of the history left out with "Ocultar reproducidas recientemente".
+const RECENT_EXCLUSION_LIMIT: usize = 30;
 const LIKED_POOL: usize = 40;
 const ARTIST_SPACING: usize = 2;
 const LIKED_ARTIST_BOOST: f32 = 1.0;
@@ -206,7 +208,17 @@ pub fn reset(app: &mut App, ui: &AppWindow) {
         .as_ref()
         .map(|l| (l.history().to_vec(), l.favorites().to_vec()))
         .unwrap_or_default();
+    let hide_recent = app.prefs.flag(store::Flag::FlowHideRecent);
     let f = &mut app.flow;
+    // "Ocultar reproducidas recientemente": the last 30 songs heard never show up.
+    if hide_recent {
+        f.seen_ids.extend(
+            history
+                .iter()
+                .take(RECENT_EXCLUSION_LIMIT)
+                .map(|s| s.id.clone()),
+        );
+    }
     f.liked_artists = favorites
         .iter()
         .map(saved_to_song)
@@ -476,8 +488,23 @@ fn owns_queue(app: &App) -> bool {
             .all(|(q, f)| q.video_id == f.song.video_id)
 }
 
-/// Shows `index` and plays it.
+/// Shows `index` and plays it ("Reproducción automática"; off, it plays on the play button).
 fn select(app: &mut App, ui: &AppWindow, index: usize) {
+    if !app.prefs.flag(store::Flag::FlowAutoplay) {
+        if index < app.flow.items.len() {
+            app.flow.selected = index;
+            if app.flow.items.len() - index <= PREFETCH_THRESHOLD {
+                load_more(app, ui);
+            }
+            show(app, ui);
+        }
+        return;
+    }
+    play_selected(app, ui, index);
+}
+
+/// Plays `index` of the Flow.
+pub fn play_selected(app: &mut App, ui: &AppWindow, index: usize) {
     let Some(item) = app.flow.items.get(index).cloned() else {
         return;
     };
@@ -529,6 +556,11 @@ pub fn step(app: &mut App, ui: &AppWindow, delta: i32) {
     select(app, ui, target as usize);
 }
 
+/// "Avance automático" off: the Flow stops at the end of each song.
+pub fn stops_at_song_end(app: &App) -> bool {
+    app.flow.started && owns_queue(app) && !app.prefs.flag(store::Flag::FlowAutoNext)
+}
+
 /// The queue moved on by itself (a song ended): the Flow follows.
 fn follow_queue(app: &mut App) {
     if owns_queue(app)
@@ -569,7 +601,7 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
         "play" => {
             let index = app.flow.selected;
             app.flow.selected = usize::MAX;
-            select(app, ui, index);
+            play_selected(app, ui, index);
         }
         "like" => {
             if !is_current {

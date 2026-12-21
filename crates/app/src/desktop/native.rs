@@ -307,6 +307,28 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// Opens a folder in the Explorer.
+pub fn open_folder(path: &std::path::Path) {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    if !path.is_dir() {
+        return;
+    }
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (verb, target) = (wide("open"), wide(&path.to_string_lossy()));
+    // SAFETY: both strings end in NUL and live until the call returns.
+    unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
 /// Flashes the taskbar button until the window is used.
 pub fn flash(hwnd: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{

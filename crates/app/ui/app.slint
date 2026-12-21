@@ -1450,6 +1450,9 @@ export component AppWindow inherits Window {
     in property <[string]> cn-phones;
     in property <string> cn-log;
     in property <bool> cn-syncing;
+    in property <string> cn-paired-note;
+    in property <[string]> cn-phone-hosts;
+    in property <string> cn-device;
     callback cn-toggled(bool);
     callback cn-share-toggled(bool);
     callback cn-pair(int);
@@ -1473,6 +1476,9 @@ export component AppWindow inherits Window {
     // Content filters and blocks
     in-out property <bool> hide-explicit;
     in-out property <bool> hide-videos;
+    in-out property <bool> hide-shorts;
+    in-out property <int> content-language;
+    in-out property <int> content-country;
     in property <[string]> blocked-artists;
     in property <[string]> disliked-songs;
     callback content-options-changed;
@@ -1702,6 +1708,31 @@ export component AppWindow inherits Window {
     callback upd-open-page;
     callback upd-options-changed;
     in-out property <bool> sys-discord;
+    in-out property <bool> sys-media-keys;
+    in-out property <bool> sys-headphones-pause;
+    in-out property <bool> sys-headphones-resume;
+    // Ajustes rows filled by settings_view.rs
+    in-out property <bool> pb-automix: true;
+    in-out property <bool> pb-glow: true;
+    in-out property <bool> pb-skip-errors;
+    in-out property <bool> pb-low-quality;
+    in-out property <bool> flow-autoplay;
+    in-out property <bool> flow-auto-next;
+    in-out property <bool> flow-lyrics;
+    in-out property <bool> flow-hide-recent;
+    in-out property <bool> pv-pause-history;
+    in property <int> pv-history-count;
+    in property <int> pv-find-count;
+    in property <string> st-library-path;
+    in property <string> st-downloads-path;
+    in property <string> st-downloads-summary;
+    in property <bool> st-downloads-custom;
+    in property <string> st-visitor-status;
+    in property <bool> st-visitor-active;
+    callback playback-options-changed;
+    callback together-auto-changed;
+    callback settings-action(string);
+    callback sleep-set(string);
     in property <bool> sys-startup-supported;
     callback system-options-changed;
     callback save-translation(int, string, string, string);
@@ -2216,6 +2247,56 @@ export component AppWindow inherits Window {
                             login-cookie(c) => { root.login-cookie(c); }
                             logout => { root.logout(); }
                             sync-now => { root.sync-now(); }
+                            open-login => { root.login-open = true; }
+                            sp-state: root.sp-state;
+                            sp-name: root.sp-name;
+                            sp-status: root.sp-status;
+                            sp-sign-in => { root.sp-sign-in(); }
+                            sp-cancel => { root.sp-cancel(); }
+                            sp-sign-out => { root.sp-sign-out(); }
+                            open-spotify-library => {
+                                root.library-tab = 5;
+                                root.page = Page.library;
+                                root.library-tab-changed(5);
+                            }
+                            lt-state: root.lt-state;
+                            lt-code: root.lt-code;
+                            lt-host: root.lt-host;
+                            lt-auto-approve <=> root.lt-auto-approve;
+                            together-auto-changed => { root.together-auto-changed(); }
+                            open-together => { root.lt-show(); }
+                            sys-media-keys <=> root.sys-media-keys;
+                            sys-headphones-pause <=> root.sys-headphones-pause;
+                            sys-headphones-resume <=> root.sys-headphones-resume;
+                            eq-enabled: root.eq-enabled;
+                            eq-toggled(on) => { root.eq-toggled(on); }
+                            sleep-text: root.sleep-text;
+                            sleep-set(a) => { root.sleep-set(a); }
+                            pb-automix <=> root.pb-automix;
+                            pb-glow <=> root.pb-glow;
+                            pb-skip-errors <=> root.pb-skip-errors;
+                            pb-low-quality <=> root.pb-low-quality;
+                            flow-autoplay <=> root.flow-autoplay;
+                            flow-auto-next <=> root.flow-auto-next;
+                            flow-lyrics <=> root.flow-lyrics;
+                            flow-hide-recent <=> root.flow-hide-recent;
+                            pv-pause-history <=> root.pv-pause-history;
+                            pv-history-count: root.pv-history-count;
+                            pv-find-count: root.pv-find-count;
+                            playback-options-changed => { root.playback-options-changed(); }
+                            st-library-path: root.st-library-path;
+                            st-downloads-path: root.st-downloads-path;
+                            st-downloads-summary: root.st-downloads-summary;
+                            st-downloads-custom: root.st-downloads-custom;
+                            st-visitor-status: root.st-visitor-status;
+                            st-visitor-active: root.st-visitor-active;
+                            settings-action(a) => { root.settings-action(a); }
+                            hide-shorts <=> root.hide-shorts;
+                            content-language <=> root.content-language;
+                            content-country <=> root.content-country;
+                            cn-paired-note: root.cn-paired-note;
+                            cn-phone-hosts: root.cn-phone-hosts;
+                            cn-device: root.cn-device;
                             lyrics-romanize <=> root.lyrics-romanize;
                             lyrics-auto-translate <=> root.lyrics-auto-translate;
                             tr-services: root.tr-services;
