@@ -468,14 +468,47 @@ pub fn remove_song(app: &mut App, ui: &AppWindow, song: &Song) {
 /// "Descargar playlist": downloads the missing songs one by one; clicking again cancels.
 fn download_all(app: &mut App, ui: &AppWindow) {
     let Some(key) = shown_id(app) else { return };
+    let title = ui.get_detail().title.to_string();
+    download_songs(app, ui, key, title, detail_songs(app));
+}
+
+/// The download button on a Biblioteca playlist card (Kotlin's `PlaylistCard`).
+pub fn download_saved(app: &mut App, ui: &AppWindow, id: &str) {
+    let Some(p) = app.playlists.as_ref().and_then(|l| l.get(id)).cloned() else {
+        return;
+    };
+    let songs = p.saved_songs.iter().map(crate::saved_to_song).collect();
+    download_songs(app, ui, p.id.clone(), p.title.clone(), songs);
+}
+
+/// 0 nothing, 1 downloading, 2 every song on this PC: the card's download button.
+pub fn card_download_state(app: &App, p: &UserPlaylist) -> i32 {
+    if app
+        .playlist_download
+        .as_ref()
+        .is_some_and(|d| d.key == p.id)
+    {
+        1
+    } else if !p.saved_songs.is_empty()
+        && p.saved_songs
+            .iter()
+            .all(|s| crate::offline::is_downloaded(app, &s.id))
+    {
+        2
+    } else {
+        0
+    }
+}
+
+fn download_songs(app: &mut App, ui: &AppWindow, key: String, title: String, songs: Vec<Song>) {
     if app.playlist_download.as_ref().is_some_and(|d| d.key == key) {
         app.playlist_download = None;
         show_toast(ui, "Descarga de lista cancelada".into());
         show_header(app, ui);
+        crate::refresh_playlist_cards(app, ui);
         return;
     }
-    let title = ui.get_detail().title.to_string();
-    let pending: VecDeque<Song> = detail_songs(app)
+    let pending: VecDeque<Song> = songs
         .into_iter()
         .filter(|s| {
             !s.unavailable
@@ -503,6 +536,7 @@ fn download_all(app: &mut App, ui: &AppWindow) {
         ok: 0,
         failed: 0,
     });
+    crate::refresh_playlist_cards(app, ui);
     next_download(app, ui);
 }
 
@@ -527,6 +561,7 @@ fn next_download(app: &mut App, ui: &AppWindow) {
             },
         );
         show_header(app, ui);
+        crate::refresh_playlist_cards(app, ui);
         return;
     };
     let n = d.ok + d.failed + 1;

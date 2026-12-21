@@ -936,7 +936,11 @@ component LibraryAction inherits Rectangle {
 // A playlist of Biblioteca as a big card (Kotlin's grid, 220 px minimum per column).
 component PlaylistCard inherits Rectangle {
     in property <SongRow> playlist;
+    // -1 no songs, 0 can download, 1 downloading, 2 downloaded.
+    in property <int> download-state: -1;
     callback clicked;
+    callback play;
+    callback download;
     border-radius: 14px;
     background: touch.has-hover ? Theme.surface-elevated : transparent;
     animate background { duration: 140ms; }
@@ -947,20 +951,76 @@ component PlaylistCard inherits Rectangle {
     VerticalLayout {
         padding: 10px;
         spacing: 4px;
-        Artwork {
+        Rectangle {
             width: root.width - 20px;
             height: self.width;
-            border-radius: 12px;
-            url: root.playlist.art-url;
-            placeholder: Icons.queue;
+            Artwork {
+                width: parent.width;
+                height: parent.height;
+                border-radius: 12px;
+                url: root.playlist.art-url;
+                placeholder: Icons.queue;
+            }
+            // Quick play, on hover (Kotlin's PlaylistCard).
+            if touch.has-hover && root.download-state >= 0: Rectangle {
+                x: parent.width - 48px;
+                y: parent.height - 48px;
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                background: play-touch.has-hover ? Theme.accent.brighter(0.15) : Theme.accent;
+                Icon {
+                    d: Icons.play;
+                    tint: #FFFFFF;
+                    size: 20px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+                play-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.play(); }
+                }
+            }
         }
         Rectangle { height: 8px; }
-        Text {
-            text: root.playlist.title;
-            color: Theme.text;
-            font-size: 14px;
-            font-weight: 700;
-            overflow: elide;
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.playlist.title;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 700;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.download-state >= 0 && (touch.has-hover || root.download-state > 0): Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: root.download-state == 2 ? #4CAF5026 : Theme.surface-elevated;
+                if root.download-state == 1: Spinner {
+                    width: 14px;
+                    height: 14px;
+                    x: 7px;
+                    y: 7px;
+                }
+                if root.download-state != 1: Icon {
+                    d: root.download-state == 2 ? Icons.download-done : Icons.download;
+                    tint: root.download-state == 2 ? #4CAF50 : Theme.text-secondary;
+                    size: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+                TouchArea {
+                    mouse-cursor: root.download-state == 2 ? default : pointer;
+                    clicked => {
+                        if root.download-state != 2 {
+                            root.download();
+                        }
+                    }
+                }
+            }
         }
         Text {
             text: root.playlist.subtitle;
@@ -1526,6 +1586,9 @@ export component AppWindow inherits Window {
     callback local-shuffle;
     in property <[SongRow]> library-songs;
     in property <[SongRow]> library-playlists;
+    in property <[int]> library-playlist-states;
+    callback play-playlist-card(int);
+    callback download-playlist-card(int);
 
     // Player
     in property <SongRow> now;
@@ -2576,7 +2639,10 @@ export component AppWindow inherits Window {
                                     width: parent.cell;
                                     height: parent.cell-height;
                                     playlist: playlist;
+                                    download-state: root.library-playlist-states[i];
                                     clicked => { root.open-playlist(i); }
+                                    play => { root.play-playlist-card(i); }
+                                    download => { root.download-playlist-card(i); }
                                 }
                             }
                         }

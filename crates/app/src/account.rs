@@ -135,6 +135,10 @@ pub fn connect(app: &mut App, ui: &AppWindow, cookie: String) {
                 }
                 app.account = Some(account);
                 ui.set_account_status("".into());
+                show_toast(
+                    ui,
+                    "¡Conectado exitosamente! Sincronizando playlists...".into(),
+                );
                 show_account(app, ui);
                 // The home page becomes personal.
                 app.home_loaded = false;

@@ -162,7 +162,7 @@ export component YouTubeLoginDialog inherits Rectangle {
                 if root.tab == 0: InfoCard {
                     title: "INICIO DE SESIÓN CON NAVEGADOR OFICIAL";
                     Text {
-                        text: "Abre una ventana oficial de Google con Microsoft Edge o Google Chrome. Al iniciar sesión en tu cuenta de Google, Echo Music detecta la sesión automáticamente y se vincula sin que tengas que copiar ningún código.";
+                        text: "Abre una ventana oficial de Google mediante Microsoft Edge o Google Chrome. Al iniciar sesión en tu cuenta de Google, Echo Music detecta la sesión automáticamente y se vincula sin que tengas que copiar ningún código.";
                         color: Theme.text-secondary;
                         font-size: 13px;
                         wrap: word-wrap;
@@ -170,7 +170,7 @@ export component YouTubeLoginDialog inherits Rectangle {
                     if root.state != 1: HorizontalLayout {
                         ActionButton {
                             horizontal-stretch: 1;
-                            text: "Iniciar sesión con Google (abrir ventana)";
+                            text: "Iniciar Sesión con Google (Abrir Ventana)";
                             icon: Icons.explore;
                             primary: true;
                             clicked => { root.login-browser(); }
@@ -200,7 +200,7 @@ export component YouTubeLoginDialog inherits Rectangle {
                             }
                         }
                         Text {
-                            text: "Inicia sesión con tu cuenta de Google en la ventana que se abrió. Cuando termines, se cerrará sola.";
+                            text: "Inicia sesión con tu cuenta de Google en la ventana que se abrió. Cuando termines, se cerrará automáticamente.";
                             color: Theme.text-secondary;
                             font-size: 12px;
                             wrap: word-wrap;
@@ -254,7 +254,7 @@ export component YouTubeLoginDialog inherits Rectangle {
                         }
                     }
                     if root.tab == 1: ActionButton {
-                        text: "Conectar e importar";
+                        text: "Conectar e Importar";
                         icon: Icons.sync;
                         primary: true;
                         enabled: root.cookie != "";

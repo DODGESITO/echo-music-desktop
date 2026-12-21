@@ -22,7 +22,7 @@ Mismas tarjetas, títulos, textos y orden que en Kotlin, en cada pestaña:
 ## Playlist abierta (PlaylistDetailModal.kt)
 
 - [x] Renombrar (lápiz junto al título), "Guardar en biblioteca", descargar toda la playlist (con progreso y cancelar, "Descargada completa"), "Traer los cambios de YouTube Music", "Ordenar canciones" (subir y bajar), eliminar o quitar de la biblioteca con confirmación, texto de playlist vacía.
-- [ ] En la Biblioteca, tarjetas de playlist con botón de reproducir y de descargar al pasar el mouse.
+- [x] En la Biblioteca, tarjetas de playlist con botón de reproducir y de descargar al pasar el mouse.
 
 ## Reproductor
 
@@ -44,4 +44,4 @@ Mismas tarjetas, títulos, textos y orden que en Kotlin, en cada pestaña:
 - [x] Echo Connect (EchoConnectUi.kt): "Echo Connect: elegir dónde suena", controles del celular (anterior, reproducir/pausar, siguiente, "Escuchar aquí"), código que cambia y última sincronización.
 - [x] Isla dinámica: flechas de página, bajar/subir volumen, mostrar/ocultar letra.
 - [x] Textos menores: Echo Find "Quitar del historial", ecualizador "Rango: -12 dB a +12 dB", Wrapped "Pistas iniciadas".
-- [ ] Revisar textos del mini reproductor y del inicio de sesión de YouTube contra Kotlin.
+- [x] Revisar textos del mini reproductor y del inicio de sesión de YouTube contra Kotlin.

@@ -805,6 +805,16 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_open_card(|card| {
         with_app(|app, ui| open_card(app, ui, &card));
     });
+    ui.on_play_playlist_card(|index| {
+        with_app(|app, ui| play_saved_playlist(app, ui, index.max(0) as usize));
+    });
+    ui.on_download_playlist_card(|index| {
+        with_app(|app, ui| {
+            if let Some(id) = app.playlist_ids.get(index.max(0) as usize).cloned() {
+                playlist_edit::download_saved(app, ui, &id);
+            }
+        });
+    });
     ui.on_open_playlist(|index| {
         with_app(|app, ui| {
             if let Some(id) = app.playlist_ids.get(index.max(0) as usize).cloned() {
@@ -1445,6 +1455,7 @@ fn show_library(app: &mut App, ui: &AppWindow) {
             })
             .collect();
         ui.set_library_playlists(ModelRc::new(VecModel::from(playlist_rows)));
+        refresh_playlist_cards(app, ui);
         return;
     }
     let songs: Vec<Song> = match tab {
@@ -1474,6 +1485,38 @@ fn show_library(app: &mut App, ui: &AppWindow) {
 }
 
 // ---- Playback ----
+
+/// Download state of each Biblioteca playlist card (-1: the playlist has no songs).
+fn refresh_playlist_cards(app: &App, ui: &AppWindow) {
+    let Some(lists) = app.playlists.as_ref() else {
+        return;
+    };
+    let states: Vec<i32> = app
+        .playlist_ids
+        .iter()
+        .map(|id| match lists.get(id) {
+            Some(p) if !p.saved_songs.is_empty() => playlist_edit::card_download_state(app, p),
+            _ => -1,
+        })
+        .collect();
+    ui.set_library_playlist_states(ModelRc::new(VecModel::from(states)));
+}
+
+/// The play button on a Biblioteca playlist card.
+fn play_saved_playlist(app: &mut App, ui: &AppWindow, index: usize) {
+    let Some(p) = app
+        .playlist_ids
+        .get(index)
+        .and_then(|id| app.playlists.as_ref()?.get(id))
+        .cloned()
+    else {
+        return;
+    };
+    let songs: Vec<Song> = p.saved_songs.iter().map(saved_to_song).collect();
+    if !songs.is_empty() {
+        play_songs(app, ui, songs, 0, false);
+    }
+}
 
 fn play_list(app: &mut App, ui: &AppWindow, key: &str, index: usize) {
     if key == "queue" {
