@@ -92,13 +92,104 @@ impl YtMusic {
 
     /// Adds a song to one of the user's playlists on YouTube Music.
     pub fn add_to_playlist(&self, playlist_id: &str, video_id: &str) -> Result<(), Error> {
+        self.edit_playlist(
+            playlist_id,
+            json!([ { "action": "ACTION_ADD_VIDEO", "addedVideoId": video_id } ]),
+        )
+    }
+
+    /// Renames one of the user's playlists.
+    pub fn rename_playlist(&self, playlist_id: &str, title: &str) -> Result<(), Error> {
+        self.edit_playlist(
+            playlist_id,
+            json!([ { "action": "ACTION_SET_PLAYLIST_NAME", "playlistName": title } ]),
+        )
+    }
+
+    /// Removes one entry (`set_video_id`, its position id) from one of the user's playlists.
+    pub fn remove_from_playlist(
+        &self,
+        playlist_id: &str,
+        video_id: &str,
+        set_video_id: &str,
+    ) -> Result<(), Error> {
+        self.edit_playlist(
+            playlist_id,
+            json!([ {
+                "action": "ACTION_REMOVE_VIDEO",
+                "removedVideoId": video_id,
+                "setVideoId": set_video_id,
+            } ]),
+        )
+    }
+
+    /// Moves an entry before `successor` (another position id), or to the end when `None`.
+    pub fn move_in_playlist(
+        &self,
+        playlist_id: &str,
+        set_video_id: &str,
+        successor: Option<&str>,
+    ) -> Result<(), Error> {
+        let mut action =
+            json!({ "action": "ACTION_MOVE_VIDEO_BEFORE", "setVideoId": set_video_id });
+        if let Some(next) = successor {
+            action["movedSetVideoIdSuccessor"] = Value::from(next);
+        }
+        self.edit_playlist(playlist_id, json!([action]))
+    }
+
+    /// Likes a song, or takes the like away ("Me gusta" is not a normal playlist).
+    pub fn like_song(&self, video_id: &str, like: bool) -> Result<(), Error> {
+        self.require_login()?;
+        let endpoint = if like { "like/like" } else { "like/removelike" };
+        self.post_login(
+            endpoint,
+            &WEB_REMIX,
+            json!({ "target": { "videoId": video_id } }),
+        )?;
+        Ok(())
+    }
+
+    /// Video id and position id (`setVideoId`) of every entry of one of the user's playlists.
+    pub fn playlist_set_ids(&self, playlist_id: &str) -> Result<Vec<(String, String)>, Error> {
+        self.require_login()?;
+        let browse_id = format!("VL{}", playlist_id.trim_start_matches("VL"));
+        let mut response = self.browse_raw(&browse_id, None)?;
+        let mut ids = Vec::new();
+        for _ in 0..40 {
+            let mut rows = Vec::new();
+            crate::pages::collect_renderers(&response, "playlistItemData", &mut rows);
+            ids.extend(rows.iter().filter_map(|d| {
+                Some((
+                    d["videoId"].as_str()?.to_string(),
+                    d["playlistSetVideoId"].as_str()?.to_string(),
+                ))
+            }));
+            let mut tokens = Vec::new();
+            crate::pages::collect_renderers(&response, "continuationCommand", &mut tokens);
+            let token = tokens
+                .last()
+                .and_then(|c| c["token"].as_str())
+                .or_else(|| {
+                    response["continuationContents"]["musicPlaylistShelfContinuation"]
+                        ["continuations"][0]["nextContinuationData"]["continuation"]
+                        .as_str()
+                })
+                .map(str::to_owned);
+            let Some(token) = token else { break };
+            response = self.browse_continuation_raw(&token)?;
+        }
+        Ok(ids)
+    }
+
+    fn edit_playlist(&self, playlist_id: &str, actions: Value) -> Result<(), Error> {
         self.require_login()?;
         let response = self.post_login(
             "browse/edit_playlist",
             &WEB_REMIX,
             json!({
                 "playlistId": playlist_id.trim_start_matches("VL"),
-                "actions": [ { "action": "ACTION_ADD_VIDEO", "addedVideoId": video_id } ],
+                "actions": actions,
             }),
         )?;
         match response["status"].as_str() {

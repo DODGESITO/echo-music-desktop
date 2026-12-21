@@ -2,7 +2,8 @@ import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
 import { SettingsPage } from "settings.slint";
 import { Tray } from "tray.slint";
 import { MiniPlayer, Island, IslandSong } from "popups.slint";
-import { SongMenu, MenuEntry, EmptyState, PillTab } from "widgets.slint";
+import { SongMenu, MenuEntry, EmptyState, PillTab, Spinner } from "widgets.slint";
+import { RenameDialog, ConfirmDialog } from "dialogs.slint";
 import { LyricsPanel, LyricRow } from "lyrics.slint";
 import { EqualizerDialog } from "sound.slint";
 import { YouTubeLoginDialog } from "youtube_login.slint";
@@ -17,10 +18,10 @@ import { NowPlayingView } from "nowplaying.slint";
 import { AiDialog } from "ai.slint";
 export { WrappedArtist }
 export { PickerRow }
-import { Theme, Icons, Player, Art } from "theme.slint";
+import { Theme, Icons, Player, Art, Marks } from "theme.slint";
 import { SongRow, CardData, SongColumn, ShelfData, Icon, IconButton, PillButton, Artwork, SeekBar, SearchField, NavItem, Chip, SongItem, Card, ShelfView } from "widgets.slint";
 
-export { Theme, Icons, Player, Art, SongRow, CardData, SongColumn, ShelfData, Tray, MiniPlayer, Island, IslandSong }
+export { Theme, Icons, Player, Art, Marks, SongRow, CardData, SongColumn, ShelfData, Tray, MiniPlayer, Island, IslandSong }
 
 // Pages in the sidebar, in order. SEARCH has no sidebar entry.
 export enum Page { home, explore, library, settings, search, detail, flow }
@@ -878,14 +879,71 @@ component ShelvesPage inherits ScrollView {
 }
 
 
+// Round 38 px icon of the playlist header; its name shows on hover (Kotlin HeaderIcon).
+component HeaderIcon inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <color> tint: Theme.text-secondary;
+    in property <bool> active;
+    in property <bool> loading;
+    callback clicked;
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+    background: root.active ? Theme.accent.with-alpha(0.15) : Theme.surface-elevated;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent.with-alpha(0.6) : Theme.border;
+    if root.loading: Spinner {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    if !root.loading: Icon {
+        d: root.icon;
+        size: 18px;
+        tint: root.active ? Theme.accent : touch.has-hover ? Theme.text : root.tint;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if touch.has-hover: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height + 6px;
+        width: tip.preferred-width + 20px;
+        height: 28px;
+        border-radius: 8px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        tip := Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: 12px;
+        }
+    }
+}
+
 // Header card of DetailModal: cover, title, artist in accent and the buttons.
 component DetailBanner inherits Rectangle {
     in property <DetailData> detail;
     in property <bool> has-songs;
+    in property <int> song-count;
+    // Playlists: "YOUTUBE_MUSIC", "SPOTIFY", "LOCAL", "PODCAST"; empty for albums and artists.
+    in property <string> source;
+    in property <bool> in-library;
+    in property <bool> can-edit;
+    in property <bool> sorting;
+    in property <bool> syncing;
+    in property <int> download;
+    in property <string> download-text;
     callback play-all(bool);
     callback radio;
     callback ai-modify;
+    callback action(string);
     property <bool> artist: root.detail.kind == 3;
+    property <bool> playlist: root.source != "";
     vertical-stretch: 0;
     border-radius: 16px;
     background: Theme.surface;
@@ -897,9 +955,9 @@ component DetailBanner inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 130px;
-                height: 130px;
-                border-radius: root.artist ? 65px : 14px;
+                width: root.playlist ? 140px : 130px;
+                height: self.width;
+                border-radius: root.artist ? self.width / 2 : 14px;
                 border-width: root.artist ? 2px : 0px;
                 border-color: Theme.accent.with-alpha(0.6);
                 Artwork {
@@ -917,23 +975,63 @@ component DetailBanner inherits Rectangle {
             alignment: center;
             spacing: 6px;
             horizontal-stretch: 1;
-            Text {
-                text: root.detail.title;
-                color: Theme.text;
-                font-size: root.artist ? 28px : 24px;
-                font-weight: 700;
-                wrap: word-wrap;
-                overflow: elide;
-                max-height: root.artist ? 76px : 64px;
+            // Source badge of playlists, like Kotlin
+            if root.playlist: HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    property <color> tone: root.source == "SPOTIFY" ? #1DB954 : root.source == "YOUTUBE_MUSIC" ? Theme.accent : root.source == "PODCAST" ? #9C6ADE : Theme.text-secondary;
+                    width: badge.preferred-width + 16px;
+                    height: 20px;
+                    border-radius: 6px;
+                    background: root.source == "LOCAL" ? Theme.border : self.tone.with-alpha(0.2);
+                    badge := Text {
+                        text: root.source == "YOUTUBE_MUSIC" ? "YOUTUBE MUSIC" : root.source;
+                        color: parent.tone;
+                        font-size: 10px;
+                        font-family: "Consolas";
+                        font-weight: 700;
+                    }
+                }
             }
-            if root.detail.subtitle != "": Text {
+            HorizontalLayout {
+                spacing: 4px;
+                Text {
+                    horizontal-stretch: 0;
+                    text: root.detail.title;
+                    color: Theme.text;
+                    font-size: root.artist ? 28px : 24px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: root.artist ? 76px : 64px;
+                }
+                if root.playlist && root.can-edit: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 34px;
+                        height: 34px;
+                        icon: Icons.edit;
+                        icon-size: 18px;
+                        tint: Theme.text-muted;
+                        clicked => { root.action("rename"); }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.playlist: Text {
+                text: root.detail.subtitle + " • " + root.song-count + " canciones";
+                color: Theme.text-secondary;
+                font-size: 14px;
+                overflow: elide;
+            }
+            if !root.playlist && root.detail.subtitle != "": Text {
                 text: root.detail.subtitle;
                 color: root.artist ? Theme.text-secondary : Theme.accent;
                 font-size: 14px;
                 font-weight: 500;
                 overflow: elide;
             }
-            if root.detail.second != "": Text {
+            if !root.playlist && root.detail.second != "": Text {
                 text: root.detail.second;
                 color: Theme.text-secondary;
                 font-size: 12px;
@@ -963,15 +1061,45 @@ component DetailBanner inherits Rectangle {
                     primary: true;
                     clicked => { root.play-all(false); }
                 }
-                if root.has-songs: LibraryAction {
+                if !root.playlist && root.has-songs: LibraryAction {
                     text: "Aleatorio";
                     icon: Icons.shuffle;
                     clicked => { root.play-all(true); }
                 }
-                if root.detail.kind == 5: LibraryAction {
-                    text: "Modificar con IA";
+                if root.playlist && !root.in-library: LibraryAction {
+                    text: "Guardar en biblioteca";
+                    icon: Icons.library-add;
+                    clicked => { root.action("save"); }
+                }
+                if root.playlist && root.has-songs: HeaderIcon {
+                    icon: root.download == 2 ? Icons.download-done : Icons.download;
+                    label: root.download-text;
+                    tint: root.download == 2 ? #4CAF50 : Theme.text-secondary;
+                    loading: root.download == 3;
+                    clicked => { if root.download != 2 { root.action("download"); } }
+                }
+                if root.playlist && root.source == "YOUTUBE_MUSIC" && root.in-library: HeaderIcon {
+                    icon: Icons.sync;
+                    label: root.syncing ? "Sincronizando…" : "Traer los cambios de YouTube Music";
+                    loading: root.syncing;
+                    clicked => { root.action("sync"); }
+                }
+                if root.playlist && root.can-edit && root.song-count > 1: HeaderIcon {
+                    icon: Icons.swap-vert;
+                    label: root.sorting ? "Terminar de ordenar" : "Ordenar canciones";
+                    active: root.sorting;
+                    clicked => { root.action("sort"); }
+                }
+                if root.playlist && root.source == "LOCAL" && root.in-library && root.has-songs: HeaderIcon {
                     icon: Icons.auto-awesome;
+                    label: "Modificar con IA";
+                    tint: Theme.accent;
                     clicked => { root.ai-modify(); }
+                }
+                if root.playlist && root.in-library: HeaderIcon {
+                    icon: Icons.delete;
+                    label: root.source == "YOUTUBE_MUSIC" ? "Quitar de tu biblioteca" : "Eliminar playlist";
+                    clicked => { root.action("delete"); }
                 }
             }
         }
@@ -995,6 +1123,16 @@ component DetailModal inherits Rectangle {
     callback ai-modify;
     callback play(string, int);
     callback song-menu(string, int, length, length);
+    callback song-action(string, int, string);
+    in property <bool> sorting;
+    in property <bool> can-remove;
+    in property <string> source;
+    in property <bool> in-library;
+    in property <bool> can-edit;
+    in property <bool> syncing;
+    in property <int> download;
+    in property <string> download-text;
+    callback action(string);
     callback open-card(CardData);
     property <bool> artist: root.detail.kind == 3;
     background: #000000d1;
@@ -1020,7 +1158,7 @@ component DetailModal inherits Rectangle {
             HorizontalLayout {
                 vertical-stretch: 0;
                 spacing: 8px;
-                VerticalLayout {
+                if root.source == "": VerticalLayout {
                     alignment: center;
                     Rectangle {
                         width: 8px;
@@ -1031,7 +1169,7 @@ component DetailModal inherits Rectangle {
                 }
                 Text {
                     horizontal-stretch: 1;
-                    text: root.detail.kind == 1 ? "DETALLE DE ÁLBUM" : root.artist ? "PERFIL DE ARTISTA" : "PLAYLIST";
+                    text: root.source != "" ? "" : root.detail.kind == 1 ? "DETALLE DE ÁLBUM" : root.artist ? "PERFIL DE ARTISTA" : "PLAYLIST";
                     color: Theme.text-muted;
                     font-size: 11px;
                     font-family: "Consolas";
@@ -1049,7 +1187,7 @@ component DetailModal inherits Rectangle {
             if root.loading || root.message != "": Status {
                 vertical-stretch: 1;
                 loading: root.loading;
-                message: root.loading ? (root.artist ? "Cargando perfil…" : "Cargando canciones…") : root.message;
+                message: root.loading ? (root.artist ? "Cargando perfil del artista..." : root.detail.kind == 1 ? "Cargando pistas del álbum..." : "Cargando canciones…") : root.message;
                 retry => { root.retry(); }
             }
             // Short lists (and artists, with their shelves): everything in one scroll.
@@ -1060,6 +1198,15 @@ component DetailModal inherits Rectangle {
                     banner-a := DetailBanner {
                         detail: root.detail;
                         has-songs: root.songs.length > 0;
+                        song-count: root.songs.length;
+                        source: root.source;
+                        in-library: root.in-library;
+                        can-edit: root.can-edit;
+                        sorting: root.sorting;
+                        syncing: root.syncing;
+                        download: root.download;
+                        download-text: root.download-text;
+                        action(a) => { root.action(a); }
                         play-all(shuffle) => { root.play-all(shuffle); }
                         radio => { root.radio(); }
                         ai-modify => { root.ai-modify(); }
@@ -1073,15 +1220,21 @@ component DetailModal inherits Rectangle {
                         letter-spacing: 1.5px;
                     }
                     if root.songs.length == 0 && root.shelves.length == 0: Text {
-                        text: "No hay canciones.";
+                        text: root.source != "" ? "Esta lista de reproducción no contiene canciones disponibles." : "No hay canciones.";
                         color: Theme.text-secondary;
                     }
                     VerticalLayout {
                         for song[i] in root.songs: SongItem {
                             song: song;
                             number: i + 1;
+                            detail: true;
+                            sorting: root.sorting;
+                            can-remove: root.can-remove;
+                            is-first: i == 0;
+                            is-last: i == root.songs.length - 1;
                             clicked => { root.play("detail", i); }
                             menu(x, y) => { root.song-menu("detail", i, x, y); }
+                            action(a) => { root.song-action("detail", i, a); }
                         }
                     }
                     for shelf[i] in root.shelves: ShelfView {
@@ -1096,6 +1249,15 @@ component DetailModal inherits Rectangle {
             if !root.loading && root.message == "" && root.songs.length > 100: DetailBanner {
                 detail: root.detail;
                 has-songs: true;
+                song-count: root.songs.length;
+                source: root.source;
+                in-library: root.in-library;
+                can-edit: root.can-edit;
+                sorting: root.sorting;
+                syncing: root.syncing;
+                download: root.download;
+                download-text: root.download-text;
+                action(a) => { root.action(a); }
                 play-all(shuffle) => { root.play-all(shuffle); }
                 radio => { root.radio(); }
                 ai-modify => { root.ai-modify(); }
@@ -1105,8 +1267,14 @@ component DetailModal inherits Rectangle {
                 for song[i] in root.songs: SongItem {
                     song: song;
                     number: i + 1;
+                    detail: true;
+                    sorting: root.sorting;
+                    can-remove: root.can-remove;
+                    is-first: i == 0;
+                    is-last: i == root.songs.length - 1;
                     clicked => { root.play("detail", i); }
                     menu(x, y) => { root.song-menu("detail", i, x, y); }
+                    action(a) => { root.song-action("detail", i, a); }
                 }
             }
         }
@@ -1240,6 +1408,26 @@ export component AppWindow inherits Window {
     in property <string> menu-title;
     in property <[MenuEntry]> menu-items;
     callback song-menu(string, int, length, length);
+    // A song row's own buttons: "radio", "playlist", "download", "like", "artist", "remove"…
+    callback song-action(string, int, string);
+    in-out property <bool> detail-sorting;
+    in property <bool> detail-can-remove;
+    // Playlist card (Kotlin PlaylistDetailModal)
+    in property <string> detail-source;
+    in property <bool> detail-in-library;
+    in property <bool> detail-can-edit;
+    in-out property <bool> detail-syncing;
+    // 0 not downloaded, 1 partly, 2 all, 3 downloading
+    in property <int> detail-download;
+    in property <string> detail-download-text;
+    callback detail-action(string);
+    in-out property <bool> rename-open;
+    in-out property <string> rename-text;
+    callback rename-confirm(string);
+    in-out property <bool> confirm-delete-open;
+    in property <string> confirm-delete-title;
+    in property <string> confirm-delete-text;
+    in property <bool> confirm-delete-youtube;
     // Sound
     in-out property <bool> au-normalize;
     in-out property <int> au-loudness: 1;
@@ -1754,6 +1942,7 @@ export component AppWindow inherits Window {
                                     number: i + 1;
                                     clicked => { root.play-list("search", i); }
                                     menu(x, y) => { root.song-menu("search", i, x, y); }
+                                    action(a) => { root.song-action("search", i, a); }
                                 }
                             }
                         }
@@ -1935,6 +2124,7 @@ export component AppWindow inherits Window {
                                     number: i + 1;
                                     clicked => { root.play-list("library", i); }
                                     menu(x, y) => { root.song-menu("library", i, x, y); }
+                                    action(a) => { root.song-action("library", i, a); }
                                 }
                             }
                             if root.library-tab >= 6 && root.library-cards-state == 0: EmptyState {
@@ -2231,7 +2421,30 @@ export component AppWindow inherits Window {
         ai-modify => { root.ai-mode = 2; }
         play(key, i) => { root.play-list(key, i); }
         song-menu(key, i, x, y) => { root.song-menu(key, i, x, y); }
+        song-action(key, i, a) => { root.song-action(key, i, a); }
+        sorting: root.detail-sorting;
+        can-remove: root.detail-can-remove;
+        source: root.detail-source;
+        in-library: root.detail-in-library;
+        can-edit: root.detail-can-edit;
+        syncing: root.detail-syncing;
+        download: root.detail-download;
+        download-text: root.detail-download-text;
+        action(a) => { root.detail-action(a); }
         open-card(card) => { root.open-card(card); }
+    }
+    if root.rename-open: RenameDialog {
+        text <=> root.rename-text;
+        current: root.detail.title;
+        confirm(name) => { root.rename-open = false; root.rename-confirm(name); }
+        close => { root.rename-open = false; }
+    }
+    if root.confirm-delete-open: ConfirmDialog {
+        title: root.confirm-delete-title;
+        message: root.confirm-delete-text;
+        confirm-text: root.confirm-delete-youtube ? "Quitar" : "Eliminar";
+        confirm => { root.confirm-delete-open = false; root.detail-action("delete-confirmed"); }
+        close => { root.confirm-delete-open = false; }
     }
     // The expanded player covers the whole window, like the Kotlin modal.
     if root.np-open: NowPlayingView {

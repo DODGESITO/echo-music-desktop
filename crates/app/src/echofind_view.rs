@@ -56,6 +56,7 @@ fn show_history(app: &mut App, ui: &AppWindow) {
                 .into(),
             explicit: false,
             unavailable: false,
+            has_artist: false,
         })
         .collect();
     ui.set_ef_history(ModelRc::new(VecModel::from(rows)));

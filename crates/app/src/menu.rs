@@ -23,18 +23,6 @@ fn song_at(app: &App, key: &str, index: usize) -> Option<Song> {
     }
 }
 
-/// Local playlist open in the detail page, if any (its songs can be removed).
-fn open_local_playlist(app: &App) -> Option<String> {
-    match &app.view {
-        View::Detail(Target::Saved(id))
-            if app.playlists.as_ref()?.get(id)?.source_type == "LOCAL" =>
-        {
-            Some(id.clone())
-        }
-        _ => None,
-    }
-}
-
 pub fn open(app: &mut App, ui: &AppWindow, key: &str, index: usize, x: f32, y: f32) {
     let Some(song) = song_at(app, key, index) else {
         return;
@@ -95,7 +83,7 @@ pub fn open(app: &mut App, ui: &AppWindow, key: &str, index: usize, x: f32, y: f
             "remove-queue",
         ));
     }
-    if key == "detail" && open_local_playlist(app).is_some() {
+    if key == "detail" && crate::playlist_edit::can_remove_shown(app) {
         items.push(entry(
             "Quitar de esta playlist",
             icons.get_close(),
@@ -108,6 +96,24 @@ pub fn open(app: &mut App, ui: &AppWindow, key: &str, index: usize, x: f32, y: f
     ui.set_menu_y(y);
     ui.set_menu_open(true);
     app.menu = Some(MenuTarget { index, song });
+}
+
+/// A song row's own buttons (radio, add to playlist, download, like, artist, remove), like the
+/// Kotlin `SongListItem` and `PlaylistSongRow`.
+pub fn row_action(app: &mut App, ui: &AppWindow, key: &str, index: usize, action: &str) {
+    if matches!(action, "up" | "down") {
+        crate::playlist_edit::move_song(app, ui, index, action == "up");
+        return;
+    }
+    let Some(song) = song_at(app, key, index) else {
+        return;
+    };
+    let action = match action {
+        "remove" => "remove-playlist",
+        other => other,
+    };
+    app.menu = Some(MenuTarget { index, song });
+    self::action(app, ui, action);
 }
 
 pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
@@ -240,24 +246,7 @@ fn toggle_favorite(app: &mut App, ui: &AppWindow, song: &Song) {
 }
 
 fn remove_from_playlist(app: &mut App, ui: &AppWindow, song: &Song) {
-    let Some(id) = open_local_playlist(app) else {
-        return;
-    };
-    let Some(store) = app.playlists.as_mut() else {
-        return;
-    };
-    match store.remove_song(&id, &song.video_id) {
-        Ok(true) => {
-            show_toast(ui, format!("\"{}\" quitada de la playlist.", song.title));
-            load_detail(app, ui, Target::Saved(id));
-            show_library(app, ui);
-        }
-        Ok(false) => {}
-        Err(e) => {
-            log::warn!("playlist: {e}");
-            show_toast(ui, "No se pudo guardar el cambio.".into());
-        }
-    }
+    crate::playlist_edit::remove_song(app, ui, song);
 }
 
 /// Playlists a song can be added to: local ones, and the user's YouTube Music ones when signed in.

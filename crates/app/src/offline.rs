@@ -33,21 +33,39 @@ pub fn is_downloaded(app: &App, id: &str) -> bool {
 
 // ---- Downloads ----
 
+/// Called when a download ends, with whether it worked.
+pub type Done = Box<dyn FnOnce(&mut App, &AppWindow, bool) + Send>;
+
 /// Saves a song for listening without internet.
 pub fn download(app: &mut App, ui: &AppWindow, song: Song) {
     if is_local(&song.video_id) || is_downloaded(app, &song.video_id) {
         show_toast(ui, "Esta canción ya está en tu PC.".into());
         return;
     }
-    let Some(target) = app.downloads.as_ref().map(|d| d.target(&song.video_id)) else {
-        show_toast(ui, "No se pudo leer la lista de descargas.".into());
-        return;
-    };
-    if !app.downloading.insert(song.video_id.clone()) {
+    if app.downloading.contains(&song.video_id) {
         show_toast(ui, "Ya se está descargando.".into());
         return;
     }
     show_toast(ui, format!("Descargando «{}»…", song.title));
+    start(app, ui, song, None);
+}
+
+/// Downloads a song; `done` (when given) is told the result instead of showing a message.
+pub fn start(app: &mut App, ui: &AppWindow, song: Song, done: Option<Done>) {
+    let Some(target) = app.downloads.as_ref().map(|d| d.target(&song.video_id)) else {
+        show_toast(ui, "No se pudo leer la lista de descargas.".into());
+        if let Some(done) = done {
+            done(app, ui, false);
+        }
+        return;
+    };
+    if !app.downloading.insert(song.video_id.clone()) {
+        if let Some(done) = done {
+            done(app, ui, false);
+        }
+        return;
+    }
+    crate::marks::refresh(app, ui);
     let (yt, agent) = (app.yt.clone(), app.agent.clone());
     thread::spawn(move || {
         let result = (|| -> Result<u64, String> {
@@ -75,7 +93,11 @@ pub fn download(app: &mut App, ui: &AppWindow, song: Song) {
                 Ok(size) => size,
                 Err(error) => {
                     log::warn!("download {}: {error}", song.video_id);
-                    show_toast(ui, format!("No se pudo descargar «{}».", song.title));
+                    match done {
+                        Some(done) => done(app, ui, false),
+                        None => show_toast(ui, format!("No se pudo descargar «{}».", song.title)),
+                    }
+                    crate::marks::refresh(app, ui);
                     return;
                 }
             };
@@ -95,8 +117,11 @@ pub fn download(app: &mut App, ui: &AppWindow, song: Song) {
             {
                 log::warn!("downloads: {e}");
             }
-            show_toast(ui, format!("Descargada: «{}».", song.title));
             refresh_tab(app, ui);
+            match done {
+                Some(done) => done(app, ui, true),
+                None => show_toast(ui, format!("Descargada: «{}».", song.title)),
+            }
         });
     });
 }

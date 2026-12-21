@@ -1,5 +1,5 @@
 // Building blocks styled like the Kotlin app.
-import { Theme, Icons, Player, Art } from "theme.slint";
+import { Theme, Icons, Player, Art, Marks } from "theme.slint";
 
 export struct SongRow {
     video-id: string,
@@ -9,6 +9,8 @@ export struct SongRow {
     art-url: string,
     explicit: bool,
     unavailable: bool,
+    // The first artist has a page (the name opens it).
+    has-artist: bool,
 }
 
 // Card kinds, as numbers shared with Rust.
@@ -509,93 +511,299 @@ export component Chip inherits Rectangle {
     }
 }
 
+// Spinning arc, like the Kotlin CircularProgressIndicator.
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.accent;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tint;
+        stroke-width: 2.6px;
+        fill: transparent;
+        commands: "M12 2 A10 10 0 0 1 22 12";
+        transform-rotation: mod(animation-tick() / 2.4ms, 360) * 1deg;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+    }
+}
+
+// Small round icon button of a song row (32 px, 17 px icon), like the Kotlin RowIcon.
+component RowIcon inherits Rectangle {
+    in property <string> icon;
+    in property <color> tint: Theme.text-muted;
+    in property <length> icon-size: 17px;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: t.has-hover ? #ffffff14 : transparent;
+    Icon {
+        d: root.icon;
+        size: root.icon-size;
+        tint: t.has-hover && root.tint == Theme.text-muted ? Theme.text : root.tint;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A song row. `detail` false: the Kotlin SongListItem (search, library): a card with radio, add to
+// playlist, download, favorite and "⋮" always visible. `detail` true: the Kotlin PlaylistSongRow
+// (album and playlist cards): number, tools on hover or while playing, up/down when sorting.
 export component SongItem inherits Rectangle {
     in property <SongRow> song;
     in property <int> number;
     in property <bool> show-number: true;
     in property <bool> has-menu: true;
+    in property <bool> detail;
+    in property <bool> sorting;
+    in property <bool> can-remove;
+    in property <bool> is-first;
+    in property <bool> is-last;
     callback clicked;
-    // The "⋯" button: where to open the song menu (window coordinates).
+    // "⋮" button: where to open the song menu (window coordinates).
     callback menu(length, length);
+    // "radio", "playlist", "download", "undownload", "like", "artist", "remove", "up", "down".
+    callback action(string);
     property <bool> current: root.song.video-id != "" && root.song.video-id == Player.now-id;
-    height: 60px;
-    border-radius: 10px;
-    background: touch.has-hover && !root.song.unavailable ? Theme.surface-elevated : transparent;
-    animate background { duration: 140ms; easing: ease-out; }
-    // Greyed out like in YouTube Music when the song can't be played here.
-    opacity: root.song.unavailable ? 0.4 : 1;
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    HorizontalLayout {
-        padding: 8px;
-        padding-left: root.show-number ? 12px : 8px;
-        padding-right: 16px;
-        spacing: 14px;
-        if root.show-number: Text {
-            width: 24px;
-            text: root.current && Player.playing ? "▶" : root.number;
-            color: root.current ? Theme.accent : Theme.text-muted;
-            font-size: 13px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+    property <bool> playing: root.current && Player.playing;
+    property <bool> fav: Marks.favorite(root.song.video-id, Marks.revision);
+    property <bool> saved: Marks.downloaded(root.song.video-id, Marks.revision);
+    property <bool> busy: Marks.downloading(root.song.video-id, Marks.revision);
+    property <bool> local: root.song.video-id.character-count > 6 && root.song.video-id.starts-with("local:");
+    property <bool> tools: !root.detail || touch.has-hover || root.current;
+    // Space under the row (the Kotlin lists put 8 px between song cards).
+    in property <length> gap: root.detail ? 2px : 8px;
+    height: (root.detail ? 58px : 68px) + root.gap;
+    Rectangle {
+        y: 0px;
+        height: parent.height - root.gap;
+        border-radius: 12px;
+        background: root.detail
+            ? (root.current ? Theme.surface : touch.has-hover ? Theme.surface.with-alpha(0.7) : transparent)
+            : (root.current ? Theme.surface-elevated : Theme.surface);
+        border-width: 1px;
+        border-color: root.detail
+            ? (root.current ? Theme.accent.with-alpha(0.45) : transparent)
+            : (root.current ? Theme.accent.with-alpha(0.6) : Theme.border.with-alpha(0.6));
+        animate background { duration: 140ms; easing: ease-out; }
+        // Greyed out like in YouTube Music when the song can't be played here.
+        opacity: root.song.unavailable ? 0.4 : 1;
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
         }
-        Artwork {
-            width: 44px;
-            height: 44px;
-            url: root.song.art-url;
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 3px;
-            Text {
-                text: root.song.title;
-                color: root.current ? Theme.accent : Theme.text;
-                font-size: 14px;
-                font-weight: 600;
-                overflow: elide;
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                if root.song.explicit: Rectangle {
-                    width: 14px;
-                    height: 14px;
-                    border-radius: 3px;
-                    background: Theme.text-muted;
-                    Text {
-                        text: "E";
-                        color: Theme.background;
-                        font-size: 9px;
-                        font-weight: 700;
+        HorizontalLayout {
+            padding-left: root.detail ? 12px : 14px;
+            padding-right: root.detail ? 12px : 14px;
+            padding-top: root.detail ? 8px : 9px;
+            padding-bottom: root.detail ? 8px : 9px;
+            spacing: 0px;
+            // Number, or play / playing while hovering (detail rows)
+            if root.detail && root.show-number: HorizontalLayout {
+                width: 38px;
+                padding-right: 8px;
+                Rectangle {
+                    if root.playing: Icon {
+                        d: Icons.equalizer;
+                        size: 18px;
+                        tint: Theme.accent;
+                    }
+                    if !root.playing && (touch.has-hover || root.current): Icon {
+                        d: Icons.play;
+                        size: 20px;
+                        tint: Theme.text;
+                    }
+                    if !root.playing && !(touch.has-hover || root.current): Text {
+                        text: root.number;
+                        color: Theme.text-muted;
+                        font-size: 12px;
+                        font-family: "Consolas";
                     }
                 }
+            }
+            // Cover, with the playing mark on top (list rows)
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: root.detail ? 42px : 48px;
+                    height: self.width;
+                    border-radius: 8px;
+                    clip: true;
+                    background: Theme.surface-elevated;
+                    Artwork {
+                        width: 100%;
+                        height: 100%;
+                        url: root.song.art-url;
+                    }
+                    if !root.detail && root.playing: Rectangle {
+                        background: #00000080;
+                        Icon {
+                            d: Icons.equalizer;
+                            size: 22px;
+                            tint: Theme.accent;
+                        }
+                    }
+                }
+            }
+            Rectangle { width: 14px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
                 Text {
-                    text: root.song.subtitle;
-                    color: Theme.text-secondary;
-                    font-size: 12px;
+                    text: root.song.title;
+                    color: root.current ? Theme.accent : Theme.text;
+                    font-size: 14px;
+                    font-weight: root.current ? 700 : 500;
                     overflow: elide;
-                    horizontal-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    if root.song.explicit: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 3px;
+                            background: Theme.text-muted;
+                            Text {
+                                text: "E";
+                                color: Theme.background;
+                                font-size: 9px;
+                                font-weight: 700;
+                            }
+                        }
+                    }
+                    artist := Text {
+                        text: root.song.subtitle;
+                        color: !root.detail && root.song.has-artist ? Theme.accent.with-alpha(0.85) : Theme.text-secondary;
+                        font-size: 12px;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        TouchArea {
+                            enabled: !root.detail && root.song.has-artist;
+                            mouse-cursor: self.enabled ? pointer : default;
+                            clicked => { root.action("artist"); }
+                        }
+                    }
                 }
             }
-        }
-        if root.song.duration != "": Text {
-            text: root.song.duration;
-            color: Theme.text-muted;
-            font-size: 12px;
-            vertical-alignment: center;
-        }
-        if root.has-menu: VerticalLayout {
-            alignment: center;
-            more := IconButton {
-                icon: Icons.more;
-                icon-size: 20px;
-                tint: Theme.text-muted;
-                clicked => {
-                    root.menu(self.absolute-position.x, self.absolute-position.y + self.height);
+            Rectangle { width: root.detail ? 0px : 12px; }
+            if root.detail && root.sorting: HorizontalLayout {
+                RowIcon {
+                    icon: Icons.arrow-up;
+                    icon-size: 20px;
+                    tint: root.is-first ? Theme.border : Theme.text;
+                    clicked => { if !root.is-first { root.action("up"); } }
+                }
+                RowIcon {
+                    icon: Icons.arrow-down;
+                    icon-size: 20px;
+                    tint: root.is-last ? Theme.border : Theme.text;
+                    clicked => { if !root.is-last { root.action("down"); } }
                 }
             }
+            // Radio (list rows)
+            if !root.detail && !root.song.unavailable && !root.local: HorizontalLayout {
+                padding-right: 4px;
+                RowIcon {
+                    width: 34px;
+                    height: 34px;
+                    icon: Icons.radio;
+                    clicked => { root.action("radio"); }
+                }
+            }
+            if !root.sorting && root.tools && !root.song.unavailable: HorizontalLayout {
+                padding-right: root.detail ? 0px : 4px;
+                RowIcon {
+                    width: 34px;
+                    height: 34px;
+                    icon: Icons.playlist-add;
+                    icon-size: 18px;
+                    clicked => { root.action("playlist"); }
+                }
+            }
+            // Download: progress, done (deletes it in detail rows) or download
+            if !root.sorting && root.tools && !root.local && !root.song.unavailable: HorizontalLayout {
+                padding-right: root.detail ? 0px : 4px;
+                if root.busy: Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    Spinner { }
+                }
+                if !root.busy: RowIcon {
+                    width: 34px;
+                    height: 34px;
+                    icon: root.saved ? Icons.download-done : Icons.download;
+                    tint: root.saved ? (root.detail ? #4CAF50 : Theme.accent) : Theme.text-muted;
+                    clicked => { root.action(root.saved ? (root.detail ? "undownload" : "download") : "download"); }
+                }
+            }
+            if root.detail && !root.sorting && root.tools && root.can-remove: RowIcon {
+                icon: Icons.remove-circle;
+                clicked => { root.action("remove"); }
+            }
+            // Downloaded mark that stays when the tools are hidden (detail rows)
+            if root.detail && !root.sorting && !root.tools && root.saved: HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        d: Icons.download-done;
+                        size: 16px;
+                        tint: #4CAF50;
+                    }
+                }
+            }
+            // Favorite: always on list rows; on detail rows when liked or on hover
+            if !root.detail || root.fav || root.tools: RowIcon {
+                width: root.detail ? 32px : 36px;
+                height: self.width;
+                icon: root.fav ? Icons.favorite : Icons.favorite-border;
+                icon-size: 18px;
+                tint: root.fav ? Theme.accent : Theme.text-muted;
+                clicked => { root.action("like"); }
+            }
+            if root.detail && !(root.fav || root.tools): Rectangle { width: 32px; }
+            if !root.detail && root.has-menu: VerticalLayout {
+                alignment: center;
+                RowIcon {
+                    icon: Icons.more;
+                    icon-size: 18px;
+                    clicked => {
+                        root.menu(self.absolute-position.x, self.absolute-position.y + self.height);
+                    }
+                }
+            }
+            Text {
+                width: root.detail ? 48px : 50px;
+                text: root.song.duration;
+                color: Theme.text-muted;
+                font-size: 12px;
+                font-family: root.detail ? "Consolas" : "";
+                horizontal-alignment: root.detail ? right : left;
+                vertical-alignment: center;
+            }
+            if root.detail && root.has-menu && root.tools: VerticalLayout {
+                alignment: center;
+                RowIcon {
+                    icon: Icons.more;
+                    icon-size: 18px;
+                    clicked => {
+                        root.menu(self.absolute-position.x, self.absolute-position.y + self.height);
+                    }
+                }
+            }
+            if root.detail && !(root.has-menu && root.tools): Rectangle { width: 32px; }
         }
     }
 }

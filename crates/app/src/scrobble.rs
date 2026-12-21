@@ -310,6 +310,7 @@ pub fn show_wrapped(app: &mut App, ui: &AppWindow) {
             },
             explicit: false,
             unavailable: false,
+            has_artist: false,
         })
         .collect();
     ui.set_wr_top_songs(slint::ModelRc::new(slint::VecModel::from(songs)));

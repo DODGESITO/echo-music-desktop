@@ -15,8 +15,10 @@ mod echofind_view;
 mod flow;
 mod login;
 mod lyrics_view;
+mod marks;
 mod menu;
 mod offline;
+mod playlist_edit;
 mod queue;
 mod scrobble;
 mod sound;
@@ -95,6 +97,10 @@ struct App {
     local: Option<store::LocalLibrary>,
     /// Songs being downloaded, by video id.
     downloading: HashSet<String>,
+    /// Playlist being downloaded song by song ("Descargar playlist").
+    playlist_download: Option<playlist_edit::PlaylistDownload>,
+    /// Cover of the open playlist as YouTube gave it (kept when saving it to the library).
+    detail_thumbnail: Option<String>,
     /// Looking for music files on this PC.
     scanning: bool,
     /// Asking YouTube for the names of files called by video id.
@@ -241,6 +247,7 @@ fn main() {
 
     let ui = AppWindow::new().expect("create window");
     art::init(&ui, agent.clone());
+    marks::init(&ui);
     let (accent, background) = appearance::saved(&prefs);
     appearance::set(accent, background);
     appearance::theme_window!("main", ui);
@@ -272,6 +279,8 @@ fn main() {
             downloads,
             local,
             downloading: HashSet::new(),
+            playlist_download: None,
+            detail_thumbnail: None,
             scanning: false,
             naming_files: false,
             scrobble: scrobble::Tracker::default(),
@@ -449,6 +458,15 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_song_menu(|key, index, x, y| {
         with_app(|app, ui| menu::open(app, ui, &key, index.max(0) as usize, x, y));
+    });
+    ui.on_detail_action(|action| {
+        with_app(|app, ui| playlist_edit::action(app, ui, &action));
+    });
+    ui.on_rename_confirm(|name| {
+        with_app(|app, ui| playlist_edit::rename(app, ui, &name));
+    });
+    ui.on_song_action(|key, index, action| {
+        with_app(|app, ui| menu::row_action(app, ui, &key, index.max(0) as usize, &action));
     });
     ui.on_audio_options_changed(|| {
         with_app(sound::options_changed);
@@ -943,7 +961,18 @@ fn open_card(app: &mut App, ui: &AppWindow, card: &CardData) {
             return;
         }
         1 => Target::Album(id),
-        2 => Target::Playlist(id),
+        2 => {
+            let saved = format!("yt_{}", id.trim_start_matches("VL"));
+            if app
+                .playlists
+                .as_ref()
+                .is_some_and(|p| p.get(&saved).is_some())
+            {
+                Target::Saved(saved)
+            } else {
+                Target::Playlist(id)
+            }
+        }
         3 => Target::Artist(id),
         4 => Target::Category {
             params: card.params.to_string(),
@@ -1096,6 +1125,9 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
     ui.set_detail_shelves(ModelRc::default());
     ui.set_detail_is_category(matches!(target, Target::Category { .. }));
     app.lists.remove("detail");
+    app.detail_thumbnail = None;
+    ui.set_detail_sorting(false);
+    playlist_edit::show_header(app, ui);
 
     // Saved playlists with their songs are shown from the file, no network needed.
     let mut remote = target.clone();
@@ -1123,7 +1155,9 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
             ui.set_detail_songs(rows(&songs));
             ui.set_detail_songs_title(SharedString::new());
             app.lists.insert("detail".into(), songs);
+            app.detail_thumbnail = playlist.thumbnail_url.clone();
             ui.set_detail_loading(false);
+            playlist_edit::show_header(app, ui);
             return;
         }
         // Synced YouTube playlists are saved as "yt_<playlist id>".
@@ -1209,12 +1243,18 @@ fn load_detail(app: &mut App, ui: &AppWindow, target: Target) {
             };
             ui.set_detail_songs(rows(&shown));
             ui.set_detail_shelves(shelves(app, "detail", &page.shelves));
+            if !matches!(&remote, Target::Saved(_)) || app.detail_thumbnail.is_none() {
+                app.detail_thumbnail = page.thumbnail.clone();
+            }
             app.lists.insert("detail".into(), page.songs);
+            playlist_edit::show_header(app, ui);
         });
     });
 }
 
 fn show_library(app: &mut App, ui: &AppWindow) {
+    marks::refresh(app, ui);
+    playlist_edit::show_header(app, ui);
     let tab = ui.get_library_tab();
     // The numbers next to each tab, like the Kotlin library.
     let (favorites, history) = app
@@ -1286,6 +1326,7 @@ fn show_library(app: &mut App, ui: &AppWindow) {
                     .into(),
                 explicit: false,
                 unavailable: false,
+                has_artist: false,
             })
             .collect();
         ui.set_library_playlists(ModelRc::new(VecModel::from(playlist_rows)));
@@ -1833,6 +1874,7 @@ fn song_row(song: &Song) -> SongRow {
             .into(),
         explicit: song.explicit,
         unavailable: song.unavailable,
+        has_artist: song.artist_id.is_some(),
     }
 }
 

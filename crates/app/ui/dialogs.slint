@@ -1,0 +1,103 @@
+// Small Material alert dialogs of the Kotlin app: "Renombrar playlist" and the delete question.
+import { Theme, Icons } from "theme.slint";
+import { Icon, TextField, TextButton } from "widgets.slint";
+
+component AlertCard inherits Rectangle {
+    callback dismiss;
+    background: #00000099;
+    TouchArea {
+        clicked => { root.dismiss(); }
+    }
+    card := Rectangle {
+        width: min(420px, root.width - 48px);
+        height: body.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 28px;
+        background: Theme.surface-elevated;
+        TouchArea { }
+        body := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            @children
+        }
+    }
+}
+
+export component RenameDialog inherits AlertCard {
+    in-out property <string> text;
+    in property <string> current;
+    callback confirm(string);
+    callback close;
+    dismiss => { root.close(); }
+    property <bool> valid: field.text != "" && field.text != root.current;
+    Text {
+        text: "Renombrar playlist";
+        color: Theme.text;
+        font-size: 22px;
+    }
+    field := TextField {
+        text <=> root.text;
+        accepted => {
+            if root.valid { root.confirm(self.text); }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        TextButton {
+            text: "Cancelar";
+            tint: Theme.text-secondary;
+            clicked => { root.close(); }
+        }
+        TextButton {
+            text: "Guardar";
+            enabled: root.valid;
+            clicked => { root.confirm(field.text); }
+        }
+    }
+    init => { field.focus-input(); }
+}
+
+export component ConfirmDialog inherits AlertCard {
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm-text;
+    callback confirm;
+    callback close;
+    dismiss => { root.close(); }
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            d: Icons.delete;
+            size: 24px;
+            tint: Theme.accent;
+        }
+    }
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: 22px;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+    Text {
+        text: root.message;
+        color: Theme.text-secondary;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        TextButton {
+            text: "Cancelar";
+            tint: Theme.text-secondary;
+            clicked => { root.close(); }
+        }
+        TextButton {
+            text: root.confirm-text;
+            clicked => { root.confirm(); }
+        }
+    }
+}

@@ -134,6 +134,17 @@ impl Playlists {
         write_json(&self.path, &self.list)
     }
 
+    /// Deletes a playlist. Returns true if it was there.
+    pub fn delete(&mut self, id: &str) -> io::Result<bool> {
+        let before = self.list.len();
+        self.list.retain(|p| p.id != id);
+        if self.list.len() == before {
+            return Ok(false);
+        }
+        write_json(&self.path, &self.list)?;
+        Ok(true)
+    }
+
     /// Saves several playlists with one write (used by the YouTube sync).
     pub fn save_all(&mut self, playlists: Vec<UserPlaylist>) -> io::Result<()> {
         for mut playlist in playlists {
@@ -155,6 +166,16 @@ impl Playlists {
 mod tests {
     use super::*;
     use crate::files::temp_dir;
+
+    #[test]
+    fn deletes_a_playlist() {
+        let dir = temp_dir("playlists-delete");
+        let mut store = Playlists::load(&dir).unwrap();
+        let id = store.create("Mi lista", "Yo").unwrap();
+        assert!(store.delete(&id).unwrap());
+        assert!(!store.delete(&id).unwrap());
+        assert!(Playlists::load(&dir).unwrap().get(&id).is_none());
+    }
 
     #[test]
     fn reads_kotlin_playlists_and_adds_songs() {
