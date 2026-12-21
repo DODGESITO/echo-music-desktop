@@ -504,6 +504,14 @@ pub fn date_days_ago(days: u32) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// "d/M HH:mm" in local time for a moment in milliseconds since 1970 (Kotlin's update failure).
+pub fn local_day_time(ms: i64) -> String {
+    let minutes = ms.div_euclid(60_000) + local_offset_minutes();
+    let (_, m, d) = civil_from_days(minutes.div_euclid(1440));
+    let of_day = minutes.rem_euclid(1440);
+    format!("{d}/{m} {:02}:{:02}", of_day / 60, of_day % 60)
+}
+
 /// Local time as "HH:MM", for logs shown to the user.
 #[cfg(windows)]
 pub fn local_time_hm() -> String {

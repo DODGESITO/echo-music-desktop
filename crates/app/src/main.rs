@@ -455,6 +455,9 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_upd_restart(|| {
         with_app(|app, _| updates::restart_now(app));
     });
+    ui.on_upd_banner_action(|action| {
+        with_app(|app, ui| updates::banner_action(app, ui, &action));
+    });
     ui.on_upd_open_page(|| {
         with_app(|app, _| updates::open_page(app));
     });
@@ -1036,6 +1039,7 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
                 "together" => together_view::open(app, ui),
                 "player" => ui.set_np_open(true),
                 "player-lyrics" => ui.invoke_open_np_tab(1),
+                "update" => updates::preview_banner(app, ui),
                 _ => {}
             }
             return;

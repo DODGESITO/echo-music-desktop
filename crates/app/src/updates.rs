@@ -27,6 +27,8 @@ pub struct State {
     ready: Option<String>,
     hidden_since: Option<Instant>,
     restart: bool,
+    /// The release announced in the main window's card (Kotlin's UpdateBanner) until dismissed.
+    banner: Option<Release>,
 }
 
 fn exe() -> Option<PathBuf> {
@@ -67,6 +69,7 @@ pub fn init(app: &mut App, ui: &AppWindow) {
     ui.set_upd_version(VERSION.into());
     ui.set_upd_can_auto(can_auto_install());
     show_settings(app, ui);
+    show_failure(ui, &updates);
     if let Some(f) = updates.last_failure(VERSION) {
         set_message(
             ui,
@@ -110,6 +113,116 @@ pub fn options_changed(app: &mut App, ui: &AppWindow) {
     app.prefs
         .set_flag(Flag::AutoInstallUpdates, ui.get_upd_auto());
     app.prefs_dirty = true;
+}
+
+/// Kotlin's "No se pudo instalar la versión X" row in Ajustes, with "Ver registro".
+fn show_failure(ui: &AppWindow, updates: &Updates) {
+    let Some(f) = updates.last_failure(VERSION) else {
+        ui.set_upd_fail_title("".into());
+        return;
+    };
+    let mut reason = updater::describe(f.code);
+    if let Some(first) = reason.get(..1) {
+        reason = first.to_uppercase() + &reason[1..];
+    }
+    ui.set_upd_fail_title(format!("No se pudo instalar la versión {}", f.version).into());
+    ui.set_upd_fail_desc(
+        format!(
+            "{reason} (código {}), {}.",
+            f.code,
+            crate::scrobble::local_day_time(f.at)
+        )
+        .into(),
+    );
+}
+
+/// "Ver registro": the folder with install.log and history.log.
+pub fn open_folder() {
+    let updates = Updates::default();
+    let _ = std::fs::create_dir_all(updates.folder());
+    #[cfg(windows)]
+    crate::desktop::native::open_folder(updates.folder());
+}
+
+/// GitHub release notes without Markdown marks (Kotlin's `plainNotes`).
+fn plain_notes(markdown: &str) -> String {
+    markdown
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|line| {
+            let mut out = String::new();
+            let mut rest = line;
+            // "[text](url)" → "text".
+            while let Some(open) = rest.find('[') {
+                let Some(close) = rest[open..].find("](").map(|i| open + i) else {
+                    break;
+                };
+                let Some(end) = rest[close..].find(')').map(|i| close + i) else {
+                    break;
+                };
+                out.push_str(&rest[..open]);
+                out.push_str(&rest[open + 1..close]);
+                rest = &rest[end + 1..];
+            }
+            out.push_str(rest);
+            let out = out.replace("**", "").replace('`', "");
+            match out.strip_prefix("- ").or_else(|| out.strip_prefix("* ")) {
+                Some(item) => format!("• {item}"),
+                None => out,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The card in the main window: "disponible", "Descargando… N%" or "está lista".
+fn show_banner(app: &App, ui: &AppWindow) {
+    let Some(release) = &app.update.banner else {
+        ui.set_upd_banner(false);
+        return;
+    };
+    ui.set_upd_banner(true);
+    ui.set_upd_banner_version(release.version.as_str().into());
+    ui.set_upd_banner_notes(plain_notes(&release.notes).into());
+    ui.set_upd_banner_ready(app.update.ready.as_deref() == Some(release.version.as_str()));
+}
+
+/// Test hook (ECHO_MUSIC_OPEN=dialog:update): the card for a made-up release, nothing downloaded.
+pub fn preview_banner(app: &mut App, ui: &AppWindow) {
+    app.update.banner = Some(Release {
+        version: "9.9.9".into(),
+        url: String::new(),
+        notes: "## Novedades\n- **Echo Connect** con el celular\n- Letras más rápidas".into(),
+        installer: None,
+    });
+    show_banner(app, ui);
+}
+
+fn set_progress(ui: &AppWindow, percent: i32) {
+    ui.set_upd_banner_progress(percent);
+}
+
+/// The card's buttons: "download" (opens the page), "later", "skip" and "restart".
+pub fn banner_action(app: &mut App, ui: &AppWindow, action: &str) {
+    match action {
+        "download" => {
+            open_page(app);
+            app.update.banner = None;
+        }
+        "skip" => {
+            if let Some(r) = app.update.banner.take() {
+                app.prefs.set_skipped_update(&r.version);
+                app.prefs_dirty = true;
+            }
+        }
+        "restart" => {
+            restart_now(app);
+            return;
+        }
+        _ => app.update.banner = None,
+    }
+    show_banner(app, ui);
 }
 
 fn set_message(ui: &AppWindow, text: String) {
@@ -157,7 +270,16 @@ fn found(app: &mut App, ui: &AppWindow, release: Release, manual: bool) {
     set_message(ui, format!("Echo Music {version} está disponible."));
     ui.set_upd_page(!release.url.is_empty());
     let installer = release.installer.clone();
+    // Like Kotlin: a version the user skipped is only announced again when asked.
+    let announce = manual || version != app.prefs.skipped_update();
+    if announce {
+        app.update.banner = Some(release.clone());
+        show_banner(app, ui);
+    }
     app.update.available = Some(release);
+    if !announce {
+        return;
+    }
     let Some(pkg) = installer else {
         set_message(
             ui,
@@ -166,9 +288,6 @@ fn found(app: &mut App, ui: &AppWindow, release: Release, manual: bool) {
         return;
     };
     if !app.prefs.flag(Flag::AutoInstallUpdates) || !can_auto_install() {
-        if !manual {
-            show_toast(ui, format!("Echo Music {version} está disponible"));
-        }
         return;
     }
     let updates = Updates::default();
@@ -194,6 +313,7 @@ fn found(app: &mut App, ui: &AppWindow, release: Release, manual: bool) {
         return;
     }
     app.update.downloading = true;
+    set_progress(ui, 0);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let shown = std::cell::Cell::new(-1i32);
@@ -207,12 +327,14 @@ fn found(app: &mut App, ui: &AppWindow, release: Release, manual: bool) {
                             &ui,
                             format!("Descargando Echo Music {version}: {percent} %"),
                         );
+                        set_progress(&ui, percent);
                     }
                 });
             }
         });
         later(move |app, ui| {
             app.update.downloading = false;
+            set_progress(ui, -1);
             match result {
                 Ok(_) => ready(app, ui, version),
                 Err(e) => {
@@ -234,6 +356,7 @@ fn ready(app: &mut App, ui: &AppWindow, version: String) {
     }
     app.update.ready = Some(version);
     ui.set_upd_ready(true);
+    show_banner(app, ui);
 }
 
 /// "Reiniciar y actualizar": closes, installs and opens again.
@@ -277,5 +400,19 @@ pub fn on_exit(app: &App) {
         if !updates.install_after_exit(&msi, &exe, minimized) {
             log::warn!("could not start the update helper");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_notes_lose_their_markdown() {
+        let notes = "## Novedades\n\n- **Echo Connect** con el [celular](https://x.y)\n* Arreglos en `letras`\nTexto normal";
+        assert_eq!(
+            plain_notes(notes),
+            "• Echo Connect con el celular\n• Arreglos en letras\nTexto normal"
+        );
     }
 }

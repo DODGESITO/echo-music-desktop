@@ -17,6 +17,8 @@ use crate::{Package, is_newer};
 pub struct Failure {
     pub version: String,
     pub code: i32,
+    /// When it failed, in milliseconds since 1970 (0 if unknown).
+    pub at: i64,
 }
 
 /// The updates folder (`%LOCALAPPDATA%\EchoMusic-updates`, shared with the Kotlin version).
@@ -203,6 +205,7 @@ impl Updates {
         Some(Failure {
             version,
             code: f["code"].as_i64().unwrap_or(-1) as i32,
+            at: f["at"].as_i64().unwrap_or(0),
         })
     }
 

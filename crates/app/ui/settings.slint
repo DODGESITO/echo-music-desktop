@@ -497,6 +497,8 @@ export component SettingsPage inherits ScrollView {
     in property <string> upd-message;
     in property <bool> upd-checking;
     in property <bool> upd-ready;
+    in property <string> upd-fail-title;
+    in property <string> upd-fail-desc;
     in property <bool> upd-page;
     in property <bool> upd-can-auto;
     in-out property <bool> upd-check;
@@ -1803,6 +1805,19 @@ export component SettingsPage inherits ScrollView {
                     TextBtn {
                         text: "Buscar ahora";
                         clicked => { root.upd-check-now(); }
+                    }
+                }
+            }
+            if root.upd-fail-title != "": Frame {
+                RowTexts {
+                    title: root.upd-fail-title;
+                    desc: root.upd-fail-desc;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TextBtn {
+                        text: "Ver registro";
+                        clicked => { root.settings-action("open-update-log"); }
                     }
                 }
             }

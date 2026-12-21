@@ -99,6 +99,8 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
         #[cfg(windows)]
         "open-library" => crate::desktop::native::open_folder(&app.dir),
         #[cfg(windows)]
+        "open-update-log" => crate::updates::open_folder(),
+        #[cfg(windows)]
         "open-downloads" => {
             if let Some(d) = app.downloads.as_ref() {
                 let _ = std::fs::create_dir_all(d.folder());

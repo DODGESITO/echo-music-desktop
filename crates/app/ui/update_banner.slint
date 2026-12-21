@@ -1,0 +1,89 @@
+// "Nueva versión" card over the main window, like Kotlin's UpdateBanner.kt.
+import { Theme, Icons } from "theme.slint";
+import { Icon } from "widgets.slint";
+
+component BannerButton inherits Rectangle {
+    in property <string> text;
+    in property <color> fg;
+    callback clicked;
+    height: 36px;
+    width: label.preferred-width + 24px;
+    border-radius: 18px;
+    background: t.has-hover ? #ffffff0d : transparent;
+    label := Text {
+        text: root.text;
+        color: root.fg;
+        font-size: 13px;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component UpdateBanner inherits Rectangle {
+    in property <string> version;
+    in property <string> notes;
+    // -1 when not downloading, otherwise 0..100.
+    in property <int> progress: -1;
+    in property <bool> ready;
+    // "download", "later", "skip" or "restart".
+    callback action(string);
+    width: 340px;
+    height: column.preferred-height;
+    border-radius: 14px;
+    background: Theme.surface-elevated;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #00000066;
+    TouchArea { }
+    column := VerticalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        padding-top: 14px;
+        padding-bottom: 6px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 10px;
+            Icon { d: Icons.system-update; size: 20px; tint: Theme.accent; }
+            Text {
+                horizontal-stretch: 1;
+                text: root.ready ? "Echo Music " + root.version + " está lista"
+                    : root.progress >= 0 ? "Descargando Echo Music " + root.version + "… " + root.progress + "%"
+                    : "Echo Music " + root.version + " disponible";
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 700;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if root.notes != "": Text {
+            text: root.notes;
+            color: Theme.text-secondary;
+            font-size: 12px;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 4 * 17px;
+        }
+        if root.ready: Text {
+            text: "Se instalará sola al cerrar Echo Music, sin pedir permisos.";
+            color: Theme.text-secondary;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            if root.ready: BannerButton { text: "Al cerrar"; fg: Theme.text-secondary; clicked => { root.action("later"); } }
+            if root.ready: BannerButton { text: "Reiniciar ahora"; fg: Theme.accent; clicked => { root.action("restart"); } }
+            if !root.ready && root.progress >= 0: BannerButton { text: "Ocultar"; fg: Theme.text-secondary; clicked => { root.action("later"); } }
+            if !root.ready && root.progress < 0: BannerButton { text: "Omitir versión"; fg: Theme.text-muted; clicked => { root.action("skip"); } }
+            if !root.ready && root.progress < 0: BannerButton { text: "Más tarde"; fg: Theme.text-secondary; clicked => { root.action("later"); } }
+            if !root.ready && root.progress < 0: BannerButton { text: "Descargar"; fg: Theme.accent; clicked => { root.action("download"); } }
+        }
+    }
+}

@@ -16,6 +16,7 @@ import { EchoFindDialog } from "echofind.slint";
 import { TogetherDialog, TogetherPerson, TogetherChat } from "together.slint";
 import { NowPlayingView } from "nowplaying.slint";
 import { AiDialog } from "ai.slint";
+import { UpdateBanner } from "update_banner.slint";
 export { WrappedArtist }
 export { PickerRow }
 import { Theme, Icons, Player, Art, Marks } from "theme.slint";
@@ -1712,6 +1713,16 @@ export component AppWindow inherits Window {
     callback upd-restart;
     callback upd-open-page;
     callback upd-options-changed;
+    // Kotlin's UpdateBanner over the main window.
+    in property <bool> upd-banner;
+    in property <string> upd-banner-version;
+    in property <string> upd-banner-notes;
+    in property <int> upd-banner-progress: -1;
+    in property <bool> upd-banner-ready;
+    callback upd-banner-action(string);
+    // The last silent install that failed (Ajustes → Actualizaciones, "Ver registro").
+    in property <string> upd-fail-title;
+    in property <string> upd-fail-desc;
     in-out property <bool> sys-discord;
     in-out property <bool> sys-media-keys;
     in-out property <bool> sys-headphones-pause;
@@ -2330,6 +2341,8 @@ export component AppWindow inherits Window {
                             upd-restart => { root.upd-restart(); }
                             upd-open-page => { root.upd-open-page(); }
                             upd-options-changed => { root.upd-options-changed(); }
+                            upd-fail-title: root.upd-fail-title;
+                            upd-fail-desc: root.upd-fail-desc;
                             au-normalize <=> root.au-normalize;
                             au-loudness <=> root.au-loudness;
                             au-speed <=> root.au-speed;
@@ -2382,6 +2395,15 @@ export component AppWindow inherits Window {
                             save-translation(a, b, c, d) => { root.save-translation(a, b, c, d); }
                             clear-translation-key => { root.clear-translation-key(); }
                         }
+                        }
+                        if root.upd-banner: UpdateBanner {
+                            x: parent.width - self.width - 16px;
+                            y: 16px;
+                            version: root.upd-banner-version;
+                            notes: root.upd-banner-notes;
+                            progress: root.upd-banner-progress;
+                            ready: root.upd-banner-ready;
+                            action(a) => { root.upd-banner-action(a); }
                         }
                         if root.toast != "": Rectangle {
                             y: parent.height - self.height - 16px + root.toast-in * 20px;
