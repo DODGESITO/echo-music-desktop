@@ -939,6 +939,8 @@ component DetailBanner inherits Rectangle {
     // Playlists: "YOUTUBE_MUSIC", "SPOTIFY", "LOCAL", "PODCAST"; empty for albums and artists.
     in property <string> source;
     in property <bool> in-library;
+    // The artist is blocked (Kotlin's "Desbloquear artista").
+    in property <bool> artist-blocked;
     in property <bool> can-edit;
     in property <bool> sorting;
     in property <bool> syncing;
@@ -1072,6 +1074,11 @@ component DetailBanner inherits Rectangle {
                     icon: Icons.shuffle;
                     clicked => { root.play-all(true); }
                 }
+                if root.artist: LibraryAction {
+                    text: root.artist-blocked ? "Desbloquear artista" : "Bloquear artista";
+                    icon: Icons.block;
+                    clicked => { root.action("block-artist"); }
+                }
                 if root.playlist && !root.in-library: LibraryAction {
                     text: "Guardar en biblioteca";
                     icon: Icons.library-add;
@@ -1134,6 +1141,7 @@ component DetailModal inherits Rectangle {
     in property <bool> can-remove;
     in property <string> source;
     in property <bool> in-library;
+    in property <bool> artist-blocked;
     in property <bool> can-edit;
     in property <bool> syncing;
     in property <int> download;
@@ -1207,6 +1215,7 @@ component DetailModal inherits Rectangle {
                         song-count: root.songs.length;
                         source: root.source;
                         in-library: root.in-library;
+                        artist-blocked: root.artist-blocked;
                         can-edit: root.can-edit;
                         sorting: root.sorting;
                         syncing: root.syncing;
@@ -1258,6 +1267,7 @@ component DetailModal inherits Rectangle {
                 song-count: root.songs.length;
                 source: root.source;
                 in-library: root.in-library;
+                artist-blocked: root.artist-blocked;
                 can-edit: root.can-edit;
                 sorting: root.sorting;
                 syncing: root.syncing;
@@ -1389,6 +1399,7 @@ export component AppWindow inherits Window {
     // Files found so far while scanning, -1 when not scanning.
     in property <int> local-scan-count: -1;
     in property <bool> local-music-dir;
+    in property <bool> detail-artist-blocked;
     in property <int> local-total;
     in-out property <string> local-query;
     callback local-add-folder;
@@ -1645,8 +1656,12 @@ export component AppWindow inherits Window {
     in property <string> flow-title;
     in property <string> flow-artist;
     in property <string> flow-cover;
-    in property <string> flow-reason;
-    in property <string> flow-position;
+    in property <string> flow-backdrop;
+    in property <bool> flow-loading-more;
+    in property <bool> flow-offline;
+    in property <bool> flow-can-restore;
+    in property <string> flow-lyric;
+    in property <string> flow-duration;
     in property <bool> flow-liked;
     in property <bool> flow-is-current;
     in property <bool> flow-can-prev;
@@ -1864,6 +1879,21 @@ export component AppWindow inherits Window {
                 root.shortcut("rewind");
                 return accept;
             }
+            // Kotlin's Flow keys: ↑ ↓, Re Pág / Av Pág, J / K and Esc to close.
+            if (root.page == Page.flow && !root.np-open) {
+                if (event.text == Key.PageDown || event.text == "j" || event.text == "J") {
+                    root.flow-step(1);
+                    return accept;
+                }
+                if (event.text == Key.PageUp || event.text == "k" || event.text == "K") {
+                    root.flow-step(-1);
+                    return accept;
+                }
+                if (event.text == Key.Escape && !root.menu-open && !root.picker-open) {
+                    root.flow-action("close");
+                    return accept;
+                }
+            }
             if (event.text == Key.UpArrow && root.page == Page.flow) {
                 root.flow-step(-1);
                 return accept;
@@ -2007,24 +2037,6 @@ export component AppWindow inherits Window {
                                     action(a) => { root.song-action("search", i, a); }
                                 }
                             }
-                        }
-                        if root.shown-page == Page.flow: FlowPage {
-                            has-item: root.flow-has-item;
-                            title: root.flow-title;
-                            artist: root.flow-artist;
-                            cover: root.flow-cover;
-                            reason: root.flow-reason;
-                            position: root.flow-position;
-                            liked: root.flow-liked;
-                            is-current: root.flow-is-current;
-                            playing: root.playing;
-                            can-prev: root.flow-can-prev;
-                            can-next: root.flow-can-next;
-                            loading: root.flow-loading;
-                            at-end: root.flow-end;
-                            status: root.flow-status;
-                            step(d) => { root.flow-step(d); }
-                            action(a) => { root.flow-action(a); }
                         }
                         if root.shown-page == Page.home: HomePage {
                             greeting: root.greeting;
@@ -2734,6 +2746,7 @@ export component AppWindow inherits Window {
         can-remove: root.detail-can-remove;
         source: root.detail-source;
         in-library: root.detail-in-library;
+        artist-blocked: root.detail-artist-blocked;
         can-edit: root.detail-can-edit;
         syncing: root.detail-syncing;
         download: root.detail-download;
@@ -2753,6 +2766,34 @@ export component AppWindow inherits Window {
         confirm-text: root.confirm-delete-youtube ? "Quitar" : "Eliminar";
         confirm => { root.confirm-delete-open = false; root.detail-action("delete-confirmed"); }
         close => { root.confirm-delete-open = false; }
+    }
+    // Music Flow covers the whole window, like Kotlin's MusicFlowScreen.
+    if root.page == Page.flow: FlowPage {
+        has-item: root.flow-has-item;
+        title: root.flow-title;
+        artist: root.flow-artist;
+        cover: root.flow-cover;
+        backdrop: root.flow-backdrop;
+        liked: root.flow-liked;
+        is-current: root.flow-is-current;
+        playing: root.playing;
+        buffering: root.loading;
+        can-prev: root.flow-can-prev;
+        can-next: root.flow-can-next;
+        loading: root.flow-loading;
+        loading-more: root.flow-loading-more;
+        at-end: root.flow-end;
+        status: root.flow-status;
+        offline: root.flow-offline;
+        can-restore: root.flow-can-restore;
+        lyric: root.flow-lyric;
+        progress: root.flow-is-current ? root.progress : 0;
+        position-text: root.position-text;
+        duration-text: root.flow-is-current ? root.duration-text : root.flow-duration;
+        has-canvas: root.flow-is-current && root.np-has-canvas;
+        canvas: root.np-canvas;
+        step(d) => { root.flow-step(d); }
+        action(a) => { root.flow-action(a); }
     }
     // The expanded player covers the whole window, like the Kotlin modal.
     if root.np-open: NowPlayingView {

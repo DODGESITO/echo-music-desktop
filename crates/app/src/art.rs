@@ -180,6 +180,12 @@ pub fn url(raw: &str, px: u32) -> String {
     format!("{}#{px}", ytmusic::resize_thumbnail(raw, px))
 }
 
+/// A blurred, softly enlarged copy of a cover for a background (Music Flow, like Kotlin's
+/// `blur(70.dp)`): the renderer only has to stretch an already soft picture.
+pub fn blurred_url(raw: &str) -> String {
+    format!("{}#blur", ytmusic::resize_thumbnail(raw, 120))
+}
+
 /// Address of a picture on this PC, for covers taken from music files.
 pub fn file_url(path: &str) -> String {
     format!("file:///{}", path.replace('\\', "/"))
@@ -197,6 +203,9 @@ fn split_size(url: &str) -> (&str, u32) {
 }
 
 fn fetch(agent: &ureq::Agent, url: &str) -> Result<Pixels, String> {
+    if let Some(base) = url.strip_suffix("#blur") {
+        return blur(&download(agent, base)?);
+    }
     let (url, px) = split_size(url);
     let bytes = match url.strip_prefix("file:///") {
         Some(path) => std::fs::read(path).map_err(|e| e.to_string())?,
@@ -213,6 +222,19 @@ fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
         .limit(4 * 1024 * 1024)
         .read_to_vec()
         .map_err(|e| e.to_string())
+}
+
+const BLUR_PX: u32 = 360;
+
+fn blur(bytes: &[u8]) -> Result<Pixels, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let img = img.resize_to_fill(BLUR_PX, BLUR_PX, image::imageops::FilterType::Triangle);
+    let rgba = image::imageops::fast_blur(&img.to_rgba8(), 18.0);
+    Ok(SharedPixelBuffer::clone_from_slice(
+        rgba.as_raw(),
+        rgba.width(),
+        rgba.height(),
+    ))
 }
 
 fn decode(bytes: &[u8], px: u32) -> Result<Pixels, String> {

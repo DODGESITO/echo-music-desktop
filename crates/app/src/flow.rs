@@ -43,17 +43,6 @@ impl Source {
             Source::Offline => 0.4,
         }
     }
-
-    fn label(self) -> &'static str {
-        match self {
-            Source::Current => "Sonando ahora",
-            Source::NowPlaying => "Parecida a lo que sonaba",
-            Source::History => "Por lo que escuchaste",
-            Source::Liked => "Porque te gusta lo que guardaste",
-            Source::Catalog => "Para descubrir",
-            Source::Offline => "Descargada · sin conexión",
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -176,6 +165,8 @@ pub struct Flow {
     less_like: HashSet<String>,
     liked_artists: HashSet<String>,
     last_move: Option<Instant>,
+    /// What played before Music Flow took the queue over ("Restaurar la cola anterior").
+    before: Option<(Vec<Song>, usize, Duration)>,
 }
 
 // ---- Opening and loading ----
@@ -195,11 +186,13 @@ pub fn reset(app: &mut App, ui: &AppWindow) {
     let generation = app.flow.generation + 1;
     let hidden = std::mem::take(&mut app.flow.hidden);
     let less_like = std::mem::take(&mut app.flow.less_like);
+    let before = app.flow.before.take();
     app.flow = Flow {
         generation,
         started: true,
         hidden,
         less_like,
+        before,
         ..Flow::default()
     };
     let now = app.queue.current().cloned();
@@ -370,7 +363,12 @@ fn fetched(
             append_offline(app, ui);
         }
         if app.flow.items.is_empty() {
-            app.flow.error = "Sin conexión. Revisa tu internet e inténtalo otra vez.".into();
+            app.flow.error = if looks_offline(&error) {
+                "Estás sin conexión. Conéctate a internet para descubrir música nueva."
+            } else {
+                "No se pudieron cargar las sugerencias."
+            }
+            .into();
         }
         show(app, ui);
         return;
@@ -386,7 +384,8 @@ fn fetched(
     }
     if app.flow.items.is_empty() && !app.flow.loading {
         app.flow.error =
-            "No encontramos canciones para tu Flow. Escucha o guarda algunas y vuelve.".into();
+            "Aún no hay nada que descubrir. Escucha algunas canciones o vuelve a intentarlo."
+                .into();
     }
     // The first songs arrived: play the visible one.
     if app.flow.items.len() == added && added > 0 {
@@ -524,7 +523,13 @@ pub fn play_selected(app: &mut App, ui: &AppWindow, index: usize) {
         show_queue(app, ui);
         start_current(app, ui, None);
     } else {
-        // Music Flow takes the queue over.
+        // Music Flow takes the queue over: keep what was there to give it back later.
+        if app.flow.before.is_none()
+            && let Some(index) = app.queue.index()
+        {
+            let position = app.engine.status().position;
+            app.flow.before = Some((app.queue.songs().to_vec(), index, position));
+        }
         let songs: Vec<Song> = app.flow.items.iter().map(|i| i.song.clone()).collect();
         app.queue.set(songs, index, false);
         app.autoplay = false;
@@ -547,7 +552,14 @@ pub fn step(app: &mut App, ui: &AppWindow, delta: i32) {
     }
     app.flow.last_move = Some(Instant::now());
     let target = app.flow.selected as i64 + delta as i64;
-    if target < 0 || target as usize >= app.flow.items.len() {
+    let len = app.flow.items.len();
+    // Past the last song, once nothing more comes: Kotlin's "Has llegado al final" page.
+    if target as usize == len && len > 0 && app.flow.exhausted && !app.flow.loading {
+        app.flow.selected = len;
+        show(app, ui);
+        return;
+    }
+    if target < 0 || target as usize >= len {
         if delta > 0 {
             load_more(app, ui);
         }
@@ -584,8 +596,54 @@ pub fn song_changed(app: &mut App, ui: &AppWindow) {
     show(app, ui);
 }
 
-/// Buttons beside the song.
+/// A failed request that means there is no internet (not a YouTube error).
+fn looks_offline(error: &str) -> bool {
+    let e = error.to_lowercase();
+    [
+        "connect",
+        "conex",
+        "dns",
+        "resolve",
+        "timed out",
+        "tiempo",
+        "network",
+        "red ",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
+}
+
+/// "Cerrar Music Flow": back to where the user was.
+fn close(app: &mut App, ui: &AppWindow) {
+    match app.back.pop() {
+        Some(view) if view != crate::View::Page(crate::Page::Flow) => {
+            crate::open_view(app, ui, view, false);
+        }
+        _ => crate::open_view(app, ui, crate::View::Page(crate::Page::Home), false),
+    }
+}
+
+/// "Restaurar la cola anterior": what played before Music Flow, where it was left.
+fn restore(app: &mut App, ui: &AppWindow) {
+    let Some((songs, index, position)) = app.flow.before.take() else {
+        return;
+    };
+    app.queue.set(songs, index, false);
+    app.autoplay = false;
+    app.radio_loading = None;
+    show_queue(app, ui);
+    start_current(app, ui, Some(position));
+    show_toast(ui, "Cola anterior restaurada".into());
+    show(app, ui);
+}
+
+/// Buttons beside the song and on the top bar.
 pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
+    match action {
+        "close" => return close(app, ui),
+        "restore" => return restore(app, ui),
+        _ => {}
+    }
     let Some(item) = app.flow.items.get(app.flow.selected).cloned() else {
         if action == "restart" {
             reset(app, ui);
@@ -613,7 +671,7 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
         // "No me interesa": never again in this Flow, and on to the next one.
         "hide" => {
             app.flow.hidden.insert(item.song.video_id.clone());
-            show_toast(ui, "No volverá a aparecer en tu Flow.".into());
+            show_toast(ui, "Gracias, Flow se ajustará".into());
             app.flow.last_move = None;
             step(app, ui, 1);
         }
@@ -622,12 +680,36 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
             if let Some(artist) = item.artist_key() {
                 app.flow.less_like.insert(artist);
             }
-            let name = item.song.artists.first().cloned().unwrap_or_default();
-            show_toast(ui, format!("Verás menos de {name}."));
+            show_toast(ui, "Gracias, Flow se ajustará".into());
+        }
+        // "No recomendar nunca más": a "No me gusta" for good (radios and Inicio too).
+        "never" => {
+            app.flow.hidden.insert(item.song.video_id.clone());
+            crate::blocks::dislike(app, ui, &item.song);
+            if !is_current {
+                show_toast(ui, format!("No volverás a ver \"{}\"", item.song.title));
+            }
+            app.flow.last_move = None;
+            step(app, ui, 1);
+        }
+        "add" => {
+            crate::menu::add_to_playlist(app, ui, item.song);
+            return;
+        }
+        "artist" => {
+            if let Some(id) = item.song.artist_id.clone() {
+                crate::open_view(
+                    app,
+                    ui,
+                    crate::View::Detail(crate::Target::Artist(id)),
+                    true,
+                );
+            }
+            return;
         }
         "radio" => {
+            close(app, ui);
             crate::play_songs(app, ui, vec![item.song], 0, true);
-            crate::open_view(app, ui, crate::View::Page(crate::Page::Home), true);
             return;
         }
         "restart" => reset(app, ui),
@@ -651,8 +733,19 @@ pub fn show(app: &App, ui: &AppWindow) {
                 .unwrap_or_default()
                 .into(),
         );
-        ui.set_flow_reason(item.source.label().into());
-        ui.set_flow_position(format!("{} / {}", f.selected + 1, f.items.len()).into());
+        ui.set_flow_backdrop(
+            song.thumbnail
+                .as_deref()
+                .map(crate::art::blurred_url)
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_flow_duration(
+            song.duration
+                .map(crate::format_time)
+                .unwrap_or_default()
+                .into(),
+        );
         ui.set_flow_liked(
             app.library
                 .as_ref()
@@ -664,20 +757,26 @@ pub fn show(app: &App, ui: &AppWindow) {
             .is_some_and(|s| s.video_id == song.video_id);
         ui.set_flow_is_current(current);
     }
-    ui.set_flow_can_prev(f.selected > 0);
-    ui.set_flow_can_next(f.selected + 1 < f.items.len());
-    let status = if item.is_some() {
+    let at_end = !f.items.is_empty() && f.selected == f.items.len();
+    // The end page counts as one more page once nothing else comes.
+    let pages = f.items.len() + usize::from(f.exhausted && !f.loading && !f.items.is_empty());
+    ui.set_flow_can_prev(f.selected > 0 && !f.items.is_empty());
+    ui.set_flow_can_next(f.selected + 1 < pages);
+    let status = if item.is_some() || at_end {
         String::new()
     } else if !f.error.is_empty() {
         f.error.clone()
-    } else if f.loading || !f.started {
-        "Preparando tu Flow…".to_string()
     } else {
-        "Has llegado al final de este Flow.".to_string()
+        "Aún no hay nada que descubrir. Escucha algunas canciones o vuelve a intentarlo."
+            .to_string()
     };
     ui.set_flow_status(status.into());
-    ui.set_flow_loading(f.loading);
-    ui.set_flow_end(item.is_some() && f.selected + 1 == f.items.len() && f.exhausted && !f.loading);
+    // Kotlin: "Buscando música para ti…" while the first songs load.
+    ui.set_flow_loading((f.loading || !f.started) && f.items.len() <= 1 && !at_end);
+    ui.set_flow_loading_more(f.loading && f.items.len() > 1);
+    ui.set_flow_end(at_end);
+    ui.set_flow_offline(f.offline);
+    ui.set_flow_can_restore(f.before.is_some());
 }
 
 #[cfg(test)]

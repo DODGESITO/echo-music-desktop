@@ -34,7 +34,7 @@ Mismas tarjetas, títulos, textos y orden que en Kotlin, en cada pestaña:
 
 - [x] En este PC (LocalMusicContent.kt): carpetas con botón quitar, "Escaneando... N", buscador, "Usar mi carpeta Música", "Aleatorio".
 - [x] Descubrir (DiscoverPane.kt): "Lanzamientos nuevos", error y "Volver a Descubrir".
-- [ ] Music Flow (MusicFlowScreen.kt): mismo diseño, "Restaurar la cola anterior", sin conexión, opinión ("No recomendar nunca más").
+- [x] Music Flow (MusicFlowScreen.kt): mismo diseño, "Restaurar la cola anterior", sin conexión, opinión ("No recomendar nunca más").
 - [ ] Biblioteca de Spotify (SpotifyLibraryContent.kt): "Volver a traer de Spotify" y textos.
 - [ ] Artista (ArtistModal.kt): "Bloquear artista" / "Desbloquear artista".
 

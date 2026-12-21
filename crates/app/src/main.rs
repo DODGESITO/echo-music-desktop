@@ -1885,6 +1885,8 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     });
     ui.set_position_text(format_time(position).into());
     lyrics_view::follow(app, ui, status.position);
+    let flow_lyrics = ui.get_page() == Page::Flow && app.prefs.flag(Flag::FlowLyrics);
+    lyrics_view::flow_tick(app, ui, flow_lyrics, status.position);
     if playing {
         sponsor::check(app, ui, status.position, duration);
     }

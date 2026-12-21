@@ -26,6 +26,8 @@ pub struct LyricsState {
     translating: bool,
     /// The dynamic island shows the lyrics (they are loaded even with the drawer closed).
     pub island: bool,
+    /// Music Flow shows the line being sung ("Mostrar letra en Flow").
+    flow: bool,
     searching: bool,
 }
 
@@ -148,6 +150,34 @@ pub fn island_shown(app: &mut App, ui: &AppWindow, on: bool) {
     }
 }
 
+/// Music Flow is shown (with its lyric line on) or hidden: loads the lyrics if needed and
+/// puts the line sung at `position` under the song (Kotlin's `currentLyricLine`).
+pub fn flow_tick(app: &mut App, ui: &AppWindow, on: bool, position: Duration) {
+    if on != app.lyrics.flow {
+        app.lyrics.flow = on;
+        if on {
+            load(app, ui);
+        }
+    }
+    let line = if on {
+        let current_song = app.queue.current().map(|s| s.video_id.as_str());
+        app.lyrics
+            .lyrics
+            .as_ref()
+            .filter(|l| l.synced && current_song == Some(app.lyrics.song_id.as_str()))
+            .and_then(|l| {
+                let index = l.line_at(position.as_millis() as i64 + 250)?;
+                Some(l.lines.get(index)?.text.trim().to_string())
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if ui.get_flow_lyric() != line.as_str() {
+        ui.set_flow_lyric(line.into());
+    }
+}
+
 /// The previous, current and next lines at `position` (like the Kotlin island).
 pub fn island_lines(app: &App, position: Duration) -> IslandLyrics {
     let current_song = app.queue.current().map(|s| s.video_id.as_str());
@@ -195,7 +225,7 @@ pub fn island_lines(app: &App, position: Duration) -> IslandLyrics {
 
 /// Called when another song starts.
 pub fn song_changed(app: &mut App, ui: &AppWindow) {
-    if app.lyrics.open || app.lyrics.island {
+    if app.lyrics.open || app.lyrics.island || app.lyrics.flow {
         load(app, ui);
     }
 }

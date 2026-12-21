@@ -271,6 +271,12 @@ fn editable(app: &App) -> Vec<&store::UserPlaylist> {
         .unwrap_or_default()
 }
 
+/// The playlist window for one song (Music Flow's "Añadir").
+pub fn add_to_playlist(app: &mut App, ui: &AppWindow, song: Song) {
+    open_picker(app, ui, &song);
+    app.menu = Some(MenuTarget { index: 0, song });
+}
+
 fn open_picker(app: &mut App, ui: &AppWindow, song: &Song) {
     app.picker_batch.clear();
     let playlists = editable(app);

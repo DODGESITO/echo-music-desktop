@@ -1,57 +1,134 @@
-import { Theme, Icons } from "theme.slint";
-import { IconButton, Artwork, Icon, PillButton } from "widgets.slint";
+// Music Flow over the whole window, like Kotlin's MusicFlowScreen: one song per page over its
+// blurred cover; the wheel, ↑ ↓ or the round buttons move to the next one.
+import { Theme, Icons, Art } from "theme.slint";
+import { Artwork, Icon, Spinner } from "widgets.slint";
 
-// A round button with a label under it, beside the song.
+// Kotlin's SideAction: a 50 px round button with a label under it.
 component SideAction inherits VerticalLayout {
     in property <string> icon;
     in property <string> label;
-    in property <bool> active;
+    in property <color> tint: white;
     callback clicked;
     spacing: 4px;
     alignment: center;
-    Rectangle {
-        width: 48px;
-        height: 48px;
-        border-radius: 24px;
-        background: touch.has-hover ? #ffffff22 : #ffffff10;
-        Icon {
-            d: root.icon;
-            tint: root.active ? Theme.accent : Theme.text;
-            size: 22px;
-        }
-        touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.clicked(); }
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 50px;
+            height: 50px;
+            border-radius: 25px;
+            background: touch.has-hover ? #ffffff2e : #ffffff1f;
+            Icon {
+                d: root.icon;
+                tint: root.tint;
+                size: 24px;
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
         }
     }
     Text {
         text: root.label;
-        color: Theme.text-secondary;
+        color: #ffffffcc;
         font-size: 11px;
         horizontal-alignment: center;
     }
 }
 
-// Music Flow: one song at a time, big; the wheel, the arrows or the buttons move to the next.
+// Kotlin's RoundIcon: 40 px, dimmed when it can't be used.
+component RoundIcon inherits Rectangle {
+    in property <string> icon;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: !root.enabled ? #ffffff0d : touch.has-hover ? #ffffff33 : #ffffff24;
+    Icon {
+        d: root.icon;
+        tint: root.enabled ? white : #ffffff4d;
+        size: 22px;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component FeedbackItem inherits Rectangle {
+    in property <string> text;
+    in property <color> fg: Theme.text;
+    callback clicked;
+    height: 40px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.surface : transparent;
+    Text {
+        x: 14px;
+        text: root.text;
+        color: root.fg;
+        font-size: 14px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component FlowPage inherits Rectangle {
     in property <bool> has-item;
     in property <string> title;
     in property <string> artist;
     in property <string> cover;
-    in property <string> reason;
-    in property <string> position;
+    // A tiny copy of the cover, stretched over the window (Kotlin blurs it).
+    in property <string> backdrop;
     in property <bool> liked;
     in property <bool> is-current;
     in property <bool> playing;
+    in property <bool> buffering;
     in property <bool> can-prev;
     in property <bool> can-next;
+    // First load: "Buscando música para ti…".
     in property <bool> loading;
+    // More songs on the way (small spinner at the bottom).
+    in property <bool> loading-more;
+    // The page after the last song: "Has llegado al final de este Flow".
     in property <bool> at-end;
+    // Centered message when there is nothing to show (offline, failed, empty).
     in property <string> status;
+    in property <bool> offline;
+    in property <bool> can-restore;
+    in property <string> lyric;
+    in property <float> progress;
+    in property <string> position-text;
+    in property <string> duration-text;
+    in property <bool> has-canvas;
+    in property <image> canvas;
     callback step(int);
+    // "play", "like", "add", "radio", "hide", "less", "never", "restart", "restore",
+    // "close" and "artist".
     callback action(string);
 
+    background: black;
     clip: true;
+
+    // Blurred cover behind everything, then Kotlin's dark gradient.
+    if root.backdrop != "": Image {
+        x: -40px;
+        y: -40px;
+        width: parent.width + 80px;
+        height: parent.height + 80px;
+        source: Art.get(root.backdrop, Art.revision);
+        image-fit: ImageFit.cover;
+        image-rendering: smooth;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, #0000008c 0%, #000000cc 100%);
+    }
     TouchArea {
         scroll-event(event) => {
             if (event.delta-y < 0) {
@@ -62,143 +139,306 @@ export component FlowPage inherits Rectangle {
             return accept;
         }
     }
-    if !root.has-item: VerticalLayout {
+
+    // Loading, empty or the end: a centered message (Kotlin's CenterMessage).
+    if root.loading || !root.has-item || root.at-end: VerticalLayout {
+        padding: 40px;
         alignment: center;
-        spacing: 14px;
-        Icon {
-            d: Icons.waves;
-            tint: Theme.accent;
-            size: 48px;
-            x: (parent.width - self.width) / 2;
+        spacing: 16px;
+        if root.loading: HorizontalLayout {
+            alignment: center;
+            Spinner { size: 36px; }
         }
         Text {
-            text: root.status;
-            color: Theme.text-secondary;
-            font-size: 15px;
+            text: root.loading ? "Buscando música para ti…"
+                : root.at-end ? "Has llegado al final de este Flow"
+                : root.status;
+            color: #ffffffd9;
+            font-size: 16px;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
         if !root.loading: HorizontalLayout {
             alignment: center;
-            PillButton {
-                text: "Empezar un nuevo Flow";
-                primary: true;
-                clicked => { root.action("restart"); }
-            }
-        }
-    }
-    if root.has-item: HorizontalLayout {
-        padding: 24px;
-        spacing: 28px;
-        alignment: center;
-        // Previous / next.
-        VerticalLayout {
-            alignment: center;
-            spacing: 12px;
-            IconButton {
-                icon: Icons.arrow-up;
-                icon-size: 28px;
-                enabled: root.can-prev;
-                clicked => { root.step(-1); }
-            }
-            Text {
-                text: root.position;
-                color: Theme.text-muted;
-                font-size: 11px;
-                horizontal-alignment: center;
-            }
-            IconButton {
-                icon: Icons.arrow-down;
-                icon-size: 28px;
-                enabled: root.can-next || root.loading;
-                clicked => { root.step(1); }
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            spacing: 10px;
-            property <length> size: min(420px, root.height - 190px, root.width - 260px);
             Rectangle {
-                width: parent.size;
-                height: parent.size;
-                Artwork {
-                    url: root.cover;
-                    width: 100%;
-                    height: 100%;
-                    border-radius: 16px;
+                height: 40px;
+                width: center-label.preferred-width + 48px;
+                border-radius: 20px;
+                background: center-touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent;
+                center-label := Text {
+                    text: root.at-end ? "Empezar un nuevo Flow" : "Reintentar";
+                    color: white;
+                    font-size: 14px;
+                    font-weight: 600;
                 }
-                // Click on the cover: play or pause.
-                Rectangle {
-                    width: 72px;
-                    height: 72px;
-                    border-radius: 36px;
-                    background: #000000a0;
-                    opacity: cover-touch.has-hover || !root.playing || !root.is-current ? 1 : 0;
-                    animate opacity { duration: 150ms; }
-                    Icon {
-                        d: root.playing && root.is-current ? Icons.pause : Icons.play;
-                        tint: white;
-                        size: 36px;
-                    }
-                }
-                cover-touch := TouchArea {
+                center-touch := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { root.action("play"); }
-                }
-            }
-            Text {
-                text: root.reason;
-                color: Theme.accent;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            Text {
-                text: root.title;
-                color: Theme.text;
-                font-size: 24px;
-                font-weight: 700;
-                overflow: elide;
-                width: parent.size;
-            }
-            Text {
-                text: root.artist;
-                color: Theme.text-secondary;
-                font-size: 15px;
-                overflow: elide;
-                width: parent.size;
-            }
-            if root.at-end: HorizontalLayout {
-                alignment: start;
-                PillButton {
-                    text: "Empezar un nuevo Flow";
                     clicked => { root.action("restart"); }
                 }
             }
         }
-        VerticalLayout {
+    }
+
+    // The song: cover, title, artists, lyric line and progress, with the actions beside it.
+    if !root.loading && root.has-item && !root.at-end: song-area := Rectangle {
+        property <length> cover-size: max(160px, min(self.height - 160px - 190px, self.width - 180px - 120px - 86px, 460px));
+        HorizontalLayout {
             alignment: center;
-            spacing: 18px;
-            SideAction {
-                icon: root.liked ? Icons.favorite : Icons.favorite-border;
-                label: "Me gusta";
-                active: root.liked;
-                clicked => { root.action("like"); }
+            spacing: 36px;
+            VerticalLayout {
+                alignment: center;
+                width: song-area.cover-size;
+                Rectangle {
+                    width: parent.width;
+                    height: parent.width;
+                    border-radius: 22px;
+                    drop-shadow-blur: 30px;
+                    drop-shadow-color: #00000099;
+                    background: Theme.surface-elevated;
+                    Artwork {
+                        width: 100%;
+                        height: 100%;
+                        url: root.cover;
+                        border-radius: 22px;
+                    }
+                    if root.has-canvas: Rectangle {
+                        border-radius: 22px;
+                        clip: true;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.canvas;
+                            image-fit: ImageFit.cover;
+                        }
+                    }
+                    if !(root.is-current && root.playing): Rectangle {
+                        width: 70px;
+                        height: 70px;
+                        border-radius: 35px;
+                        background: #00000073;
+                        if root.is-current && root.buffering: Spinner { size: 32px; }
+                        if !(root.is-current && root.buffering): Icon {
+                            d: Icons.play;
+                            tint: white;
+                            size: 40px;
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.action("play"); }
+                    }
+                }
+                Rectangle { height: 22px; }
+                Text {
+                    text: root.title;
+                    color: white;
+                    font-size: 24px;
+                    font-weight: 900;
+                    overflow: elide;
+                    horizontal-alignment: center;
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    alignment: center;
+                    artist-text := Text {
+                        text: root.artist;
+                        color: artist-touch.has-hover ? white : #ffffffbf;
+                        font-size: 15px;
+                        overflow: elide;
+                        horizontal-alignment: center;
+                        artist-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.action("artist"); }
+                        }
+                    }
+                }
+                Rectangle { height: 14px; }
+                // The line being sung ("Mostrar letra en Flow").
+                Rectangle {
+                    height: 44px;
+                    Text {
+                        width: parent.width;
+                        text: root.lyric;
+                        color: white;
+                        font-size: 16px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        opacity: root.lyric == "" ? 0 : 1;
+                        animate opacity { duration: 250ms; }
+                    }
+                }
+                Rectangle { height: 8px; }
+                Rectangle {
+                    height: 4px;
+                    border-radius: 2px;
+                    background: #ffffff33;
+                    clip: true;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * clamp(root.progress, 0, 1);
+                        background: white;
+                    }
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    Text {
+                        text: root.is-current ? root.position-text : "";
+                        color: #ffffff99;
+                        font-size: 11px;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: root.duration-text;
+                        color: #ffffff99;
+                        font-size: 11px;
+                    }
+                }
             }
-            SideAction {
-                icon: Icons.block;
-                label: "No me interesa";
-                clicked => { root.action("hide"); }
-            }
-            SideAction {
-                icon: Icons.thumb-down;
-                label: "Menos como esto";
-                clicked => { root.action("less"); }
-            }
-            SideAction {
-                icon: Icons.radio;
-                label: "Radio";
-                clicked => { root.action("radio"); }
+            // Actions, like the phone app's side column.
+            VerticalLayout {
+                alignment: center;
+                spacing: 18px;
+                SideAction {
+                    icon: root.liked ? Icons.favorite : Icons.favorite-border;
+                    label: root.liked ? "Quitar me gusta" : "Me gusta";
+                    tint: root.liked ? Theme.accent : white;
+                    clicked => { root.action("like"); }
+                }
+                SideAction {
+                    icon: root.is-current && root.playing ? Icons.pause : Icons.play;
+                    label: root.is-current && root.playing ? "Pausar" : "Reproducir";
+                    clicked => { root.action("play"); }
+                }
+                SideAction {
+                    icon: Icons.playlist-add;
+                    label: "Añadir";
+                    clicked => { root.action("add"); }
+                }
+                SideAction {
+                    icon: Icons.radio;
+                    label: "Radio";
+                    clicked => { root.action("radio"); }
+                }
+                feedback := SideAction {
+                    icon: Icons.thumb-down;
+                    label: "Opinión";
+                    clicked => { feedback-menu.show(); }
+                }
             }
         }
+        feedback-menu := PopupWindow {
+            x: (parent.width + parent.cover-size) / 2 + 36px - 80px;
+            y: parent.height / 2 + 60px;
+            width: 240px;
+            Rectangle {
+                background: Theme.surface-elevated;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                VerticalLayout {
+                    padding: 6px;
+                    FeedbackItem {
+                        text: "No me interesa";
+                        clicked => { root.action("hide"); }
+                    }
+                    FeedbackItem {
+                        text: "Menos como esto";
+                        clicked => { root.action("less"); }
+                    }
+                    FeedbackItem {
+                        text: "No recomendar nunca más";
+                        fg: Theme.accent;
+                        clicked => { root.action("never"); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Top bar.
+    HorizontalLayout {
+        y: 0;
+        height: 76px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            RoundIcon {
+                icon: Icons.close;
+                clicked => { root.action("close"); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: "Music Flow";
+                color: white;
+                font-size: 20px;
+                font-weight: 900;
+            }
+            Text {
+                text: root.offline ? "Sin conexión · mostrando canciones descargadas" : "Desliza para descubrir";
+                color: #ffffff99;
+                font-size: 12px;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.can-restore: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 36px;
+                width: restore-row.preferred-width;
+                border-radius: 18px;
+                background: restore-touch.has-hover ? #ffffff1a : transparent;
+                restore-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.action("restore"); }
+                }
+                restore-row := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { d: Icons.history; size: 16px; tint: white; }
+                    }
+                    Text {
+                        text: "Restaurar la cola anterior";
+                        color: white;
+                        font-size: 14px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // Previous / next page.
+    if root.has-item: VerticalLayout {
+        x: parent.width - 24px - 40px;
+        y: (parent.height - self.preferred-height) / 2;
+        width: 40px;
+        spacing: 10px;
+        RoundIcon {
+            icon: Icons.arrow-up;
+            enabled: root.can-prev;
+            clicked => { root.step(-1); }
+        }
+        RoundIcon {
+            icon: Icons.arrow-down;
+            enabled: root.can-next || root.at-end || root.loading-more;
+            clicked => { root.step(1); }
+        }
+    }
+
+    if root.loading-more: Spinner {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 16px - self.height;
+        size: 18px;
     }
 }

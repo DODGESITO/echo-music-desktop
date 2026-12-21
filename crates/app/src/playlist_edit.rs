@@ -70,6 +70,11 @@ pub fn show_header(app: &App, ui: &AppWindow) {
     };
     ui.set_detail_source(source.into());
     ui.set_detail_in_library(playlist.is_some());
+    ui.set_detail_artist_blocked(shown_artist(app, ui).is_some_and(|(id, name)| {
+        app.blocks
+            .as_ref()
+            .is_some_and(|b| b.is_artist_blocked(Some(&id), &name))
+    }));
     ui.set_detail_can_edit(playlist.as_ref().is_some_and(|p| can_edit(app, p)));
     ui.set_detail_can_remove(playlist.as_ref().is_some_and(|p| can_remove(app, p)));
     if playlist.as_ref().is_none_or(|p| !can_edit(app, p)) {
@@ -104,9 +109,37 @@ pub fn show_header(app: &App, ui: &AppWindow) {
     ui.set_detail_download_text(text.into());
 }
 
+/// The artist whose page is open: its id and name.
+fn shown_artist(app: &App, ui: &AppWindow) -> Option<(String, String)> {
+    match &app.view {
+        crate::View::Detail(crate::Target::Artist(id)) => {
+            Some((id.clone(), ui.get_detail().title.to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// Kotlin's "Bloquear artista" / "Desbloquear artista" on the artist page.
+fn toggle_block(app: &mut App, ui: &AppWindow) {
+    let Some((id, name)) = shown_artist(app, ui) else {
+        return;
+    };
+    let blocked = app.blocks.as_ref().and_then(|b| {
+        b.artists()
+            .iter()
+            .position(|a| a.id.as_deref() == Some(id.as_str()) || a.name == name)
+    });
+    match blocked {
+        Some(index) => crate::blocks::unblock_artist(app, ui, index),
+        None => crate::blocks::block_artist(app, ui, Some(id), name),
+    }
+    show_header(app, ui);
+}
+
 /// Buttons of the playlist header.
 pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
     match action {
+        "block-artist" => toggle_block(app, ui),
         "rename" => {
             if let Some(p) = saved(app) {
                 ui.set_rename_text(p.title.as_str().into());
