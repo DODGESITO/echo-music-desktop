@@ -168,6 +168,8 @@ struct App {
     menu: Option<menu::MenuTarget>,
     /// Playlist ids in the "add to playlist" window, in order.
     picker_ids: Vec<String>,
+    /// Songs the playlist window adds all at once ("Guardar cola en una playlist").
+    picker_batch: Vec<Song>,
 
     /// Tray, media panel and other Windows integration.
     desktop: desktop::Desktop,
@@ -333,6 +335,7 @@ fn main() {
             update: Default::default(),
             menu: None,
             picker_ids: Vec::new(),
+            picker_batch: Vec::new(),
             desktop: Default::default(),
         })
     });
@@ -1031,6 +1034,7 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
                 "login" => ui.set_login_open(true),
                 "newlist" => menu::action(app, ui, "lib-new-empty"),
                 "together" => together_view::open(app, ui),
+                "player" => ui.set_np_open(true),
                 _ => {}
             }
             return;

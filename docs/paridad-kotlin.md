@@ -13,7 +13,7 @@ Mismas tarjetas, títulos, textos y orden que en Kotlin, en cada pestaña:
 - [x] **Privacidad:** PRIVACIDAD (pausar historial, borrar historial de escucha y de Echo Find con confirmación), BLOQUEOS, COPIA DE SEGURIDAD ("Exportar copia" / "Importar copia").
 - [x] **Sistema:** MOTOR DE REPRODUCCIÓN (en "Acerca de", como en Kotlin), SESIÓN Y ALMACENAMIENTO ("Biblioteca Local", "Carpeta de Descargas" con cambiar y restablecer, "Rotar Sesión de Visitante"), INTEGRACIÓN DEL SISTEMA Y ATAJOS ("Minimizar a la Bandeja", "Teclas Multimedia Globales", audífonos: pausar al desconectar y seguir al reconectar, isla dinámica, inicio con Windows, "ATAJOS DE TECLADO RÁPIDOS" como tabla), ACTUALIZACIONES. Falta solo "Ver registro" de una instalación fallida.
 - [x] **Acerca de:** ACERCA DE ECHO MUSIC DESKTOP.
-- [x] Funciones nuevas detrás de esas opciones: calidad de audio, saltar si falla, Shorts, idioma/país (hl/gl), las 4 de Music Flow, audífonos, Automix, resplandor, teclas multimedia opcionales, carpeta de descargas, rotar sesión de visitante, borrar historial de Echo Find. Pendientes en su pantalla: el resplandor se dibuja con el reproductor grande y la línea de letra con Music Flow.
+- [x] Funciones nuevas detrás de esas opciones: calidad de audio, saltar si falla, Shorts, idioma/país (hl/gl), las 4 de Music Flow, audífonos, Automix, resplandor, teclas multimedia opcionales, carpeta de descargas, rotar sesión de visitante, borrar historial de Echo Find. Pendiente en su pantalla: la línea de letra de Music Flow.
 
 ## Listas de canciones (SongListItem.kt, SongMoreMenu.kt)
 
@@ -26,7 +26,7 @@ Mismas tarjetas, títulos, textos y orden que en Kotlin, en cada pestaña:
 
 ## Reproductor
 
-- [ ] Reproductor grande: "Guardar cola en una playlist" y "Resplandor de la portada" (AmbientGlow.kt).
+- [x] Reproductor grande: "Guardar cola en una playlist" y "Resplandor de la portada" (AmbientGlow.kt).
 - [ ] Letras (LyricsPanel.kt): elegir la fuente, "Buscando letras en 7 fuentes...", "palabra por palabra" / "sin sincronizar", ocultar traducción.
 - [ ] Aviso de actualización (UpdateBanner.kt): "Descargar", "Más tarde", "Omitir versión", "Reiniciar ahora", "Al cerrar".
 

@@ -122,8 +122,14 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
         return;
     }
     match action {
+        "glow" => {
+            app.ambient_glow = !app.ambient_glow;
+            ui.set_pb_glow(app.ambient_glow);
+            return;
+        }
         "lib-new-empty" => {
             app.menu = None;
+            app.picker_batch.clear();
             ui.set_picker_song(SharedString::new());
             ui.set_picker_names(ModelRc::default());
             ui.set_picker_open(true);
@@ -266,6 +272,7 @@ fn editable(app: &App) -> Vec<&store::UserPlaylist> {
 }
 
 fn open_picker(app: &mut App, ui: &AppWindow, song: &Song) {
+    app.picker_batch.clear();
     let playlists = editable(app);
     // Like the Kotlin window: cover, "source • N canciones" and a check if it is already there.
     let rows: Vec<crate::PickerRow> = playlists
@@ -293,10 +300,122 @@ fn open_picker(app: &mut App, ui: &AppWindow, song: &Song) {
     ui.set_picker_open(true);
 }
 
+/// The playlist window for several songs at once (the queue).
+fn open_picker_for(app: &mut App, ui: &AppWindow, songs: Vec<Song>) {
+    let playlists = editable(app);
+    let rows: Vec<crate::PickerRow> = playlists
+        .iter()
+        .map(|p| crate::PickerRow {
+            title: p.title.as_str().into(),
+            subtitle: format!(
+                "{} • {}",
+                crate::source_name(&p.source_type),
+                crate::songs_count(p.saved_songs.len())
+            )
+            .into(),
+            art_url: p
+                .cover()
+                .map(|u| crate::art::url(u, crate::art::ROW_PX))
+                .unwrap_or_default()
+                .into(),
+            checked: false,
+        })
+        .collect();
+    app.picker_ids = playlists.iter().map(|p| p.id.clone()).collect();
+    ui.set_picker_song(
+        format!("Cola de reproducción • {}", crate::songs_count(songs.len())).into(),
+    );
+    ui.set_picker_names(ModelRc::new(VecModel::from(rows)));
+    app.picker_batch = songs;
+    ui.set_picker_open(true);
+}
+
+/// Adds every song of the batch that isn't in playlist `id` yet.
+fn add_batch(app: &mut App, ui: &AppWindow, id: &str, songs: Vec<Song>) {
+    let Some(playlist) = app.playlists.as_ref().and_then(|p| p.get(id)).cloned() else {
+        return;
+    };
+    let mut seen: std::collections::HashSet<String> =
+        playlist.saved_songs.iter().map(|s| s.id.clone()).collect();
+    let new: Vec<Song> = songs
+        .into_iter()
+        .filter(|s| seen.insert(s.video_id.clone()))
+        .collect();
+    if new.is_empty() {
+        show_toast(ui, format!("Ya están todas en \"{}\".", playlist.title));
+        return;
+    }
+    if playlist.source_type != "YOUTUBE_MUSIC" {
+        save_batch(app, ui, id, &playlist.title, new);
+        return;
+    }
+    show_toast(
+        ui,
+        format!(
+            "Añadiendo {} a \"{}\"…",
+            crate::songs_count(new.len()),
+            playlist.title
+        ),
+    );
+    let yt = app.yt.clone();
+    let id = id.to_string();
+    thread::spawn(move || {
+        let added: Vec<Song> = new
+            .into_iter()
+            .filter(|s| {
+                yt.add_to_playlist(id.trim_start_matches("yt_"), &s.video_id)
+                    .map_err(|e| log::warn!("add to playlist: {e}"))
+                    .is_ok()
+            })
+            .collect();
+        later(move |app, ui| {
+            if added.is_empty() {
+                show_toast(
+                    ui,
+                    format!(
+                        "YouTube Music no permitió editar \"{}\" (¿es una playlist de otra persona?).",
+                        playlist.title
+                    ),
+                );
+            } else {
+                save_batch(app, ui, &id, &playlist.title, added);
+            }
+        });
+    });
+}
+
+fn save_batch(app: &mut App, ui: &AppWindow, id: &str, title: &str, songs: Vec<Song>) {
+    let Some(store) = app.playlists.as_mut() else {
+        return;
+    };
+    let count = songs.len();
+    for song in &songs {
+        if let Err(e) = store.add_song(id, song_to_saved(song)) {
+            log::warn!("playlist: {e}");
+            show_toast(ui, "No se pudo guardar el cambio.".into());
+            return;
+        }
+    }
+    show_toast(
+        ui,
+        format!("{} añadidas a \"{title}\".", crate::songs_count(count)),
+    );
+    show_library(app, ui);
+    if app.view == View::Detail(Target::Saved(id.to_string())) {
+        load_detail(app, ui, Target::Saved(id.to_string()));
+    }
+}
+
 pub fn pick(app: &mut App, ui: &AppWindow, index: usize) {
     let Some(id) = app.picker_ids.get(index).cloned() else {
         return;
     };
+    if !app.picker_batch.is_empty() {
+        let songs = std::mem::take(&mut app.picker_batch);
+        ui.set_picker_open(false);
+        add_batch(app, ui, &id, songs);
+        return;
+    }
     let Some(target) = app.menu.take() else {
         return;
     };
@@ -377,6 +496,12 @@ pub fn create(app: &mut App, ui: &AppWindow, title: &str) {
     match store.create(title, &author) {
         Ok(id) => {
             ui.set_picker_open(false);
+            if !app.picker_batch.is_empty() {
+                let songs = std::mem::take(&mut app.picker_batch);
+                show_toast(ui, format!("Playlist \"{}\" creada.", title.trim()));
+                add_batch(app, ui, &id, songs);
+                return;
+            }
             let Some(target) = target else {
                 show_toast(ui, format!("Playlist \"{}\" creada.", title.trim()));
                 show_library(app, ui);
@@ -417,6 +542,16 @@ pub fn now_action(app: &mut App, ui: &AppWindow, action: &str, x: f32, y: f32) {
     }
     match action {
         "sleep" => return crate::sound::open_sleep_menu(app, ui, x, y),
+        "save-queue" => {
+            // Kotlin's "Guardar cola en una playlist": the playlist window with the whole queue.
+            let songs = app.queue.songs().to_vec();
+            if songs.is_empty() {
+                return;
+            }
+            app.menu = None;
+            open_picker_for(app, ui, songs);
+            return;
+        }
         "clear-queue" => {
             // Like the Kotlin queue's trash button: only the song playing stays.
             if let Some(song) = app.queue.current().cloned() {
@@ -446,6 +581,15 @@ pub fn now_action(app: &mut App, ui: &AppWindow, action: &str, x: f32, y: f32) {
                 "No me gusta (no recomendar)",
                 icons.get_thumb_down(),
                 "dislike",
+            ),
+            entry(
+                if app.ambient_glow {
+                    "Quitar resplandor"
+                } else {
+                    "Resplandor de la portada"
+                },
+                icons.get_auto_awesome(),
+                "glow",
             ),
         ];
         ui.set_menu_title("Más".into());

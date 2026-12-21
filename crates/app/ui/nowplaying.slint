@@ -149,6 +149,8 @@ export component NowPlayingView inherits Rectangle {
     in property <string> video-status;
     in property <bool> video-loading;
     in property <bool> has-song;
+    // "Resplandor Ambiental (Ambient Glow)".
+    in property <bool> glow;
     in property <bool> playing;
     in property <bool> loading;
     in property <float> progress;
@@ -184,7 +186,8 @@ export component NowPlayingView inherits Rectangle {
     callback seek(float);
     callback toggle-shuffle;
     callback cycle-repeat;
-    // "playlist", "download", "radio", "more", "sleep", "clear-queue", "remove-queue:N".
+    // "playlist", "download", "radio", "more", "sleep", "save-queue", "clear-queue",
+    // "remove-queue:N".
     callback action(string, length, length);
     callback set-tab(int);
     callback play-queue(int);
@@ -279,29 +282,44 @@ export component NowPlayingView inherits Rectangle {
                         if !(root.video-mode && root.has-frame): Rectangle {
                             width: left.cover-size;
                             height: left.cover-size;
-                            border-radius: 20px;
-                            clip: true;
-                            background: Theme.surface-elevated;
-                            border-width: 1px;
-                            border-color: Theme.border;
-                            Artwork {
-                                width: 100%;
-                                height: 100%;
+                            // Kotlin AmbientGlow: a slow breathing accent aura behind the cover.
+                            if root.glow: Rectangle {
+                                property <float> phase: (1 - cos(animation-tick() / 4200ms * 180deg)) / 2;
+                                property <float> pulse: (1 - cos(animation-tick() / 3600ms * 180deg)) / 2;
+                                property <float> scale: 0.94 + 0.18 * self.phase;
+                                property <float> strength: 0.28 + 0.20 * self.pulse;
+                                width: parent.width * 1.35 * self.scale;
+                                height: self.width;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: self.width / 2;
+                                background: @radial-gradient(circle, Theme.accent.with-alpha(self.strength) 0%, Theme.accent.with-alpha(self.strength * 0.45) 35%, #3A0D10.with-alpha(self.strength * 0.25) 60%, transparent 72%);
+                            }
+                            Rectangle {
                                 border-radius: 20px;
-                                url: root.art-url;
-                            }
-                            if root.has-canvas: Image {
-                                width: 100%;
-                                height: 100%;
-                                source: root.canvas;
-                                image-fit: cover;
-                            }
-                            if root.video-loading: Rectangle {
-                                background: #0000008c;
-                                Text {
-                                    text: root.video-status;
-                                    color: white;
-                                    font-size: 13px;
+                                clip: true;
+                                background: Theme.surface-elevated;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                Artwork {
+                                    width: 100%;
+                                    height: 100%;
+                                    border-radius: 20px;
+                                    url: root.art-url;
+                                }
+                                if root.has-canvas: Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: root.canvas;
+                                    image-fit: cover;
+                                }
+                                if root.video-loading: Rectangle {
+                                    background: #0000008c;
+                                    Text {
+                                        text: root.video-status;
+                                        color: white;
+                                        font-size: 13px;
+                                    }
                                 }
                             }
                         }
@@ -539,6 +557,14 @@ export component NowPlayingView inherits Rectangle {
                                     clicked => { root.set-tab(2); }
                                 }
                             }
+                        }
+                        if root.tab == 0 && root.queue.length > 0: IconButton {
+                            width: 28px;
+                            height: 28px;
+                            icon: Icons.playlist-add;
+                            icon-size: 18px;
+                            tint: Theme.text-muted;
+                            clicked => { root.action("save-queue", 0, 0); }
                         }
                         if root.tab == 0 && root.queue.length > 1: IconButton {
                             width: 28px;
