@@ -616,8 +616,21 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_local_rescan(|| {
         with_app(offline::scan);
     });
-    ui.on_local_clear_folders(|| {
-        with_app(offline::clear_folders);
+    ui.on_local_remove_folder(|index| {
+        with_app(|app, ui| offline::remove_folder(app, ui, index.max(0) as usize));
+    });
+    ui.on_local_use_music_dir(|| {
+        with_app(|app, ui| {
+            if let Some(dir) = offline::music_dir() {
+                offline::add_folder(app, ui, dir);
+            }
+        });
+    });
+    ui.on_local_search(|_| {
+        with_app(show_library);
+    });
+    ui.on_local_shuffle(|| {
+        with_app(offline::shuffle_play);
     });
     ui.on_menu_action(|action| {
         with_app(|app, ui| menu::action(app, ui, &action));
@@ -1384,7 +1397,7 @@ fn show_library(app: &mut App, ui: &AppWindow) {
     }
     let songs: Vec<Song> = match tab {
         3 => offline::downloaded_songs(app),
-        4 => offline::local_songs(app),
+        4 => offline::filter_local(offline::local_songs(app), &ui.get_local_query()),
         _ => app
             .library
             .as_ref()
@@ -1397,12 +1410,13 @@ fn show_library(app: &mut App, ui: &AppWindow) {
     ui.set_library_summary(
         match tab {
             3 => offline::downloads_summary(app),
-            4 => offline::local_summary(app),
             _ => String::new(),
         }
         .into(),
     );
-    ui.set_local_folders(!app.prefs.local_music_folders().is_empty());
+    if tab == 4 {
+        offline::show_local(app, ui);
+    }
     ui.set_library_songs(rows(&songs));
     app.lists.insert("library".into(), songs);
 }

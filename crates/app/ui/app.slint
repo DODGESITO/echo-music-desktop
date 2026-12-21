@@ -1378,10 +1378,19 @@ export component AppWindow inherits Window {
     in-out property <int> library-tab;
     // Downloads (tab 3) and music on this PC (tab 4)
     in property <string> library-summary;
-    in property <bool> local-folders;
+    // Biblioteca → En este PC, like Kotlin's LocalMusicContent.
+    in property <[string]> local-folder-names;
+    // Files found so far while scanning, -1 when not scanning.
+    in property <int> local-scan-count: -1;
+    in property <bool> local-music-dir;
+    in property <int> local-total;
+    in-out property <string> local-query;
     callback local-add-folder;
     callback local-rescan;
-    callback local-clear-folders;
+    callback local-remove-folder(int);
+    callback local-use-music-dir;
+    callback local-search(string);
+    callback local-shuffle;
     in property <[SongRow]> library-songs;
     in property <[SongRow]> library-playlists;
 
@@ -2119,14 +2128,214 @@ export component AppWindow inherits Window {
                                 refresh(i) => { root.sp-refresh(i); }
                                 import-link(t) => { root.sp-import(t); }
                             }
-                            if (root.library-tab == 3 || root.library-tab == 4) && root.library-summary != "": Text {
+                            if root.library-tab == 4: VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 14px;
+                                HorizontalLayout {
+                                    vertical-stretch: 0;
+                                    spacing: 10px;
+                                    // The folders, each with "Quitar carpeta".
+                                    Rectangle {
+                                      horizontal-stretch: 1;
+                                      height: 34px;
+                                      Flickable {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        viewport-width: folder-chips.preferred-width;
+                                        folder-chips := HorizontalLayout {
+                                            spacing: 8px;
+                                            for name[i] in root.local-folder-names: Rectangle {
+                                                y: 2px;
+                                                height: 30px;
+                                                width: chip.preferred-width;
+                                                border-radius: 10px;
+                                                background: Theme.surface;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                chip := HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 2px;
+                                                    spacing: 6px;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Icon { d: Icons.folder; size: 14px; tint: Theme.text-muted; }
+                                                    }
+                                                    Text {
+                                                        text: name;
+                                                        color: Theme.text-secondary;
+                                                        font-size: 12px;
+                                                        font-weight: 500;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        IconButton {
+                                                            width: 28px;
+                                                            height: 28px;
+                                                            icon: Icons.close;
+                                                            icon-size: 14px;
+                                                            tint: Theme.text-muted;
+                                                            clicked => { root.local-remove-folder(i); }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                      }
+                                    }
+                                    if root.local-scan-count >= 0: HorizontalLayout {
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Spinner { size: 16px; }
+                                        }
+                                        Text {
+                                            text: "Escaneando... " + root.local-scan-count;
+                                            color: Theme.text-secondary;
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    if root.local-scan-count < 0 && root.local-folder-names.length > 0: Rectangle {
+                                        height: 34px;
+                                        width: rescan-row.preferred-width;
+                                        border-radius: 17px;
+                                        background: rescan-touch.has-hover ? #ffffff0d : transparent;
+                                        rescan-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.local-rescan(); }
+                                        }
+                                        rescan-row := HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            spacing: 6px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Icon { d: Icons.sync; size: 16px; tint: Theme.text-secondary; }
+                                            }
+                                            Text {
+                                                text: "Volver a escanear";
+                                                color: Theme.text-secondary;
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    LibraryAction {
+                                        text: "Agregar carpeta";
+                                        icon: Icons.folder;
+                                        primary: true;
+                                        clicked => { root.local-add-folder(); }
+                                    }
+                                }
+                                if root.local-folder-names.length == 0: VerticalLayout {
+                                    vertical-stretch: 1;
+                                    alignment: center;
+                                    spacing: 10px;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Icon { d: Icons.folder; size: 54px; tint: Theme.text-muted; }
+                                    }
+                                    Text {
+                                        text: "Escucha la música guardada en este PC";
+                                        color: Theme.text;
+                                        font-size: 16px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: "Agrega una carpeta con canciones MP3, M4A, FLAC, OGG, WAV o AIFF.";
+                                        color: Theme.text-secondary;
+                                        font-size: 12px;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                    if root.local-music-dir: HorizontalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            height: 38px;
+                                            width: music-dir-text.preferred-width + 40px;
+                                            border-radius: 10px;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            background: music-dir-touch.has-hover ? #ffffff0d : transparent;
+                                            music-dir-text := Text {
+                                                text: "Usar mi carpeta Música";
+                                                color: Theme.text;
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                            }
+                                            music-dir-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.local-use-music-dir(); }
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.local-folder-names.length > 0: HorizontalLayout {
+                                    vertical-stretch: 0;
+                                    spacing: 8px;
+                                    SearchField {
+                                        horizontal-stretch: 1;
+                                        placeholder: "Buscar en tu música (" + root.local-total + ")";
+                                        text <=> root.local-query;
+                                        edited(t) => { root.local-search(t); }
+                                    }
+                                    Rectangle { width: 4px; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        LibraryAction {
+                                            text: "Reproducir todo";
+                                            icon: Icons.play;
+                                            primary: true;
+                                            clicked => {
+                                                if (root.library-songs.length > 0) {
+                                                    root.play-list("library", 0);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        LibraryAction {
+                                            text: "Aleatorio";
+                                            icon: Icons.shuffle;
+                                            clicked => { root.local-shuffle(); }
+                                        }
+                                    }
+                                }
+                                if root.local-folder-names.length > 0 && root.library-songs.length == 0: Text {
+                                    vertical-stretch: 1;
+                                    text: root.local-scan-count >= 0 ? "Buscando canciones..."
+                                        : root.local-query != "" ? "Sin resultados para \"" + root.local-query + "\""
+                                        : "No se encontraron canciones compatibles en estas carpetas.";
+                                    color: Theme.text-secondary;
+                                    font-size: 14px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                                if root.local-folder-names.length > 0 && root.library-songs.length > 0: ListView {
+                                    vertical-stretch: 1;
+                                    for song[i] in root.library-songs: SongItem {
+                                        song: song;
+                                        number: i + 1;
+                                        clicked => { root.play-list("library", i); }
+                                        menu(x, y) => { root.song-menu("library", i, x, y); }
+                                        action(a) => { root.song-action("library", i, a); }
+                                    }
+                                }
+                            }
+                            if root.library-tab == 3 && root.library-summary != "": Text {
                                 text: root.library-summary;
                                 color: Theme.text-secondary;
                                 vertical-stretch: 0;
                                 font-size: 13px;
                                 wrap: word-wrap;
                             }
-                            if root.library-tab < 5 && root.library-tab != 2: HorizontalLayout {
+                            if root.library-tab < 4 && root.library-tab != 2: HorizontalLayout {
                                 alignment: start;
                                 vertical-stretch: 0;
                                 spacing: 10px;
@@ -2136,35 +2345,18 @@ export component AppWindow inherits Window {
                                     primary: true;
                                     clicked => { root.play-list("library", 0); }
                                 }
-                                if root.library-tab == 4: LibraryAction {
-                                    text: "Añadir carpeta";
-                                    icon: Icons.folder;
-                                    clicked => { root.local-add-folder(); }
-                                }
-                                if root.library-tab == 4 && root.local-folders: LibraryAction {
-                                    text: "Buscar de nuevo";
-                                    icon: Icons.refresh;
-                                    clicked => { root.local-rescan(); }
-                                }
-                                if root.library-tab == 4 && root.local-folders: LibraryAction {
-                                    text: "Quitar carpetas";
-                                    icon: Icons.close;
-                                    clicked => { root.local-clear-folders(); }
-                                }
                             }
-                            if root.library-tab < 5 && root.library-tab != 2 && root.library-songs.length == 0: EmptyState {
+                            if root.library-tab < 4 && root.library-tab != 2 && root.library-songs.length == 0: EmptyState {
                                 vertical-stretch: 1;
-                                icon: root.library-tab == 0 ? Icons.favorite-border : root.library-tab == 1 ? Icons.queue : root.library-tab == 3 ? Icons.download : Icons.folder;
+                                icon: root.library-tab == 0 ? Icons.favorite-border : root.library-tab == 1 ? Icons.queue : Icons.download;
                                 title: root.library-tab == 0 ? "Aún no tienes favoritos"
                                     : root.library-tab == 1 ? "Tu historial está vacío"
-                                    : root.library-tab == 3 ? "No hay descargas"
-                                    : "Sin música de tu PC";
+                                    : "No hay descargas";
                                 text: root.library-tab == 0 ? "Toca el corazón en el reproductor para guardar una canción."
                                     : root.library-tab == 1 ? "Aquí aparecerán las canciones que escuches."
-                                    : root.library-tab == 3 ? "Descarga canciones desde su menú de opciones para escucharlas sin internet."
-                                    : "Tus archivos de música (MP3, M4A, FLAC, OGG, WAV) aparecerán aquí.";
+                                    : "Descarga canciones desde su menú de opciones para escucharlas sin internet.";
                             }
-                            if root.library-tab < 5 && root.library-tab != 2 && root.library-songs.length > 0: ListView {
+                            if root.library-tab < 4 && root.library-tab != 2 && root.library-songs.length > 0: ListView {
                                 vertical-stretch: 1;
                                 for song[i] in root.library-songs: SongItem {
                                     song: song;

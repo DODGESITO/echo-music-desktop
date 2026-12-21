@@ -209,19 +209,6 @@ pub fn local_songs(app: &App) -> Vec<Song> {
         .collect()
 }
 
-pub fn local_summary(app: &App) -> String {
-    let folders = app.prefs.local_music_folders();
-    if folders.is_empty() {
-        return "Elige una carpeta con música para verla aquí.".into();
-    }
-    let count = app.local.as_ref().map_or(0, |l| l.tracks().len());
-    let mut text = format!("{} en {}", crate::songs_count(count), folders.join(", "));
-    if app.scanning {
-        text.push_str(" · buscando…");
-    }
-    text
-}
-
 pub fn add_folder(app: &mut App, ui: &AppWindow, folder: PathBuf) {
     let folder = folder.to_string_lossy().into_owned();
     let mut folders = app.prefs.local_music_folders();
@@ -233,10 +220,86 @@ pub fn add_folder(app: &mut App, ui: &AppWindow, folder: PathBuf) {
     scan(app, ui);
 }
 
-pub fn clear_folders(app: &mut App, ui: &AppWindow) {
-    app.prefs.set_local_music_folders(&[]);
+/// "Quitar carpeta" on a folder chip.
+pub fn remove_folder(app: &mut App, ui: &AppWindow, index: usize) {
+    let mut folders = app.prefs.local_music_folders();
+    if index >= folders.len() {
+        return;
+    }
+    folders.remove(index);
+    app.prefs.set_local_music_folders(&folders);
     app.prefs_dirty = true;
     scan(app, ui);
+}
+
+/// The user's Music folder, for "Usar mi carpeta Música" (like Kotlin: home\Music).
+pub fn music_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(PathBuf::from(home).join("Music")).filter(|d| d.is_dir())
+}
+
+/// The folder chips, the scan counter and the song count of En este PC.
+pub fn show_local(app: &App, ui: &AppWindow) {
+    let names: Vec<slint::SharedString> = app
+        .prefs
+        .local_music_folders()
+        .iter()
+        .map(|f| {
+            let path = Path::new(f);
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| f.clone())
+                .into()
+        })
+        .collect();
+    ui.set_local_folder_names(slint::ModelRc::new(slint::VecModel::from(names)));
+    ui.set_local_music_dir(music_dir().is_some());
+    ui.set_local_total(app.local.as_ref().map_or(0, |l| l.tracks().len()) as i32);
+    if !app.scanning {
+        ui.set_local_scan_count(-1);
+    }
+}
+
+/// Kotlin's search box: title, artist or album containing the text.
+pub fn filter_local(songs: Vec<Song>, query: &str) -> Vec<Song> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return songs;
+    }
+    songs
+        .into_iter()
+        .filter(|s| {
+            s.title.to_lowercase().contains(&q)
+                || s.artists.join(", ").to_lowercase().contains(&q)
+                || s.album
+                    .as_deref()
+                    .is_some_and(|a| a.to_lowercase().contains(&q))
+        })
+        .collect()
+}
+
+/// "Aleatorio": the shown songs in a random order.
+pub fn shuffle_play(app: &mut App, ui: &AppWindow) {
+    let Some(mut songs) = app.lists.get("library").cloned() else {
+        return;
+    };
+    if songs.is_empty() {
+        return;
+    }
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0x9E37_79B9, |d| d.as_nanos() as u64)
+        | 1;
+    for i in (1..songs.len()).rev() {
+        // xorshift64
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        songs.swap(i, (seed % (i as u64 + 1)) as usize);
+    }
+    app.lists.insert("local-shuffled".into(), songs);
+    crate::play_list(app, ui, "local-shuffled", 0);
 }
 
 /// Looks for music in the chosen folders again (only changed files are read again).
@@ -259,6 +322,7 @@ fn scan_folders_now(app: &mut App, ui: &AppWindow, announce: bool) {
         return;
     }
     app.scanning = true;
+    ui.set_local_scan_count(0);
     refresh_tab(app, ui);
     let Some(local) = app.local.as_ref() else {
         return;
@@ -276,12 +340,14 @@ fn scan_folders_now(app: &mut App, ui: &AppWindow, announce: bool) {
     let skip = app.downloads.as_ref().map(|d| d.folder().to_path_buf());
     let songs = known_songs(app);
     thread::spawn(move || {
-        let mut tracks = scan_folders(&folders, &known, &artwork_dir, skip.as_deref());
+        let progress = |n: usize| later(move |_, ui| ui.set_local_scan_count(n as i32));
+        let mut tracks = scan_folders(&folders, &known, &artwork_dir, skip.as_deref(), &progress);
         for track in &mut tracks {
             name_youtube_file(track, &songs);
         }
         later(move |app, ui| {
             app.scanning = false;
+            ui.set_local_scan_count(-1);
             let count = tracks.len();
             if let Some(local) = app.local.as_mut()
                 && let Err(e) = local.replace(tracks)
@@ -415,6 +481,7 @@ fn scan_folders(
     known: &HashMap<String, LocalTrack>,
     artwork_dir: &Path,
     skip: Option<&Path>,
+    progress: &dyn Fn(usize),
 ) -> Vec<LocalTrack> {
     let mut found: HashMap<String, LocalTrack> = HashMap::new();
     for folder in folders {
@@ -447,6 +514,9 @@ fn scan_folders(
                 _ => read_track(path, size, modified, artwork_dir),
             };
             found.insert(id, track);
+            if found.len().is_multiple_of(20) {
+                progress(found.len());
+            }
         }
     }
     found.into_values().collect()
