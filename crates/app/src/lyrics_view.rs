@@ -209,7 +209,9 @@ fn load(app: &mut App, ui: &AppWindow) {
         return;
     }
     app.lyrics.song_id = song.video_id.clone();
-    clear(app, ui, "Buscando la letra…");
+    clear(app, ui, "");
+    ui.set_lyric_loading(true);
+    ui.set_lyric_label("Buscando...".into());
     app.lyrics.token += 1;
     app.lyrics.searching = true;
     let token = app.lyrics.token;
@@ -223,10 +225,25 @@ fn load(app: &mut App, ui: &AppWindow) {
             app.lyrics.searching = false;
             match found {
                 Some(lyrics) => show(app, ui, lyrics),
-                None => clear(app, ui, "No encontramos la letra de esta canción."),
+                None => clear(app, ui, NOT_FOUND),
             }
         });
     });
+}
+
+/// Kotlin's text when no source has the lyrics.
+const NOT_FOUND: &str = "Letras no disponibles para esta canción.\nPrueba otra fuente arriba.";
+
+/// Kotlin's source label: "LRCLIB • palabra por palabra", "… • sincronizada", "… • sin sincronizar".
+fn source_label(lyrics: &Lyrics) -> String {
+    let kind = if lyrics.has_word_sync() {
+        "palabra por palabra"
+    } else if lyrics.synced {
+        "sincronizada"
+    } else {
+        "sin sincronizar"
+    };
+    format!("{} • {kind}", lyrics.provider.name())
 }
 
 fn clear(app: &mut App, ui: &AppWindow, status: &str) {
@@ -243,19 +260,22 @@ fn clear(app: &mut App, ui: &AppWindow, status: &str) {
     ui.set_lyric_synced(false);
     ui.set_lyric_provider("".into());
     ui.set_lyric_status(status.into());
+    ui.set_lyric_loading(false);
+    ui.set_lyric_switching(false);
+    ui.set_lyric_translating(false);
+    ui.set_lyric_error("".into());
+    ui.set_lyric_label("Elegir fuente".into());
 }
 
 fn show(app: &mut App, ui: &AppWindow, lyrics: Lyrics) {
     ui.set_lyric_synced(lyrics.synced);
     ui.set_lyric_provider(lyrics.provider.name().into());
-    ui.set_lyric_status(
-        if lyrics.synced {
-            ""
-        } else {
-            "Esta letra no va sincronizada con la canción."
-        }
-        .into(),
-    );
+    ui.set_lyric_label(source_label(&lyrics).into());
+    ui.set_lyric_status("".into());
+    ui.set_lyric_loading(false);
+    ui.set_lyric_switching(false);
+    ui.set_lyric_translating(false);
+    ui.set_lyric_error("".into());
     let texts = line_texts(&lyrics);
     app.lyrics.romanized.clear();
     app.lyrics.translated.clear();
@@ -379,7 +399,8 @@ pub fn toggle_translate(app: &mut App, ui: &AppWindow) {
     app.lyrics.translating = true;
     let texts = line_texts(lyrics);
     let token = app.lyrics.token;
-    ui.set_lyric_status("Traduciendo…".into());
+    ui.set_lyric_translating(true);
+    ui.set_lyric_error("".into());
     thread::spawn(move || {
         let service = Service::from_id(&settings.provider);
         let result = translate::translate(
@@ -397,21 +418,13 @@ pub fn toggle_translate(app: &mut App, ui: &AppWindow) {
                 return;
             }
             app.lyrics.translating = false;
-            let synced = app.lyrics.lyrics.as_ref().is_some_and(|l| l.synced);
-            ui.set_lyric_status(
-                if synced {
-                    ""
-                } else {
-                    "Esta letra no va sincronizada con la canción."
-                }
-                .into(),
-            );
+            ui.set_lyric_translating(false);
             match result {
                 Ok(lines) => app.lyrics.translated = lines,
                 Err(message) => {
                     app.lyrics.translate_on = false;
                     ui.set_lyric_translate_on(false);
-                    show_toast(ui, message);
+                    ui.set_lyric_error(message.into());
                 }
             }
             refresh_rows(app, ui);
@@ -449,7 +462,8 @@ pub fn pick_provider(app: &mut App, ui: &AppWindow, index: i32) {
     let Some(song) = app.queue.current().cloned() else {
         return;
     };
-    ui.set_lyric_status(format!("Buscando en {}…", provider.name()).into());
+    ui.set_lyric_switching(true);
+    ui.set_lyric_label(format!("Probando {}...", provider.name()).into());
     app.lyrics.token += 1;
     let token = app.lyrics.token;
     let client = app.lyrics_client.clone();
@@ -466,15 +480,17 @@ pub fn pick_provider(app: &mut App, ui: &AppWindow, index: i32) {
             match found {
                 Some(lyrics) => show(app, ui, lyrics),
                 None => {
-                    let had = app.lyrics.lyrics.as_ref().is_some_and(|l| l.synced);
-                    ui.set_lyric_status(
-                        if had {
-                            ""
-                        } else {
-                            "No encontramos la letra de esta canción."
-                        }
-                        .into(),
-                    );
+                    // The lines shown before stay; only the label goes back.
+                    ui.set_lyric_switching(false);
+                    let label = app
+                        .lyrics
+                        .lyrics
+                        .as_ref()
+                        .map_or("Elegir fuente".to_string(), source_label);
+                    ui.set_lyric_label(label.into());
+                    if app.lyrics.lyrics.is_none() {
+                        ui.set_lyric_status(NOT_FOUND.into());
+                    }
                     show_toast(
                         ui,
                         format!("{} no tiene la letra de esta canción.", provider.name()),

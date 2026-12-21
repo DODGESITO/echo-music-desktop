@@ -1652,6 +1652,11 @@ export component AppWindow inherits Window {
     in property <bool> lyric-synced;
     in property <string> lyric-status;
     in property <string> lyric-provider;
+    in property <string> lyric-label;
+    in property <bool> lyric-loading;
+    in property <bool> lyric-switching;
+    in property <bool> lyric-translating;
+    in property <string> lyric-error;
     in property <[string]> lyric-providers;
     in property <bool> lyric-can-translate;
     in property <bool> lyric-translate-on;
@@ -2560,6 +2565,11 @@ export component AppWindow inherits Window {
         lyric-synced: root.lyric-synced;
         lyric-status: root.lyric-status;
         lyric-provider: root.lyric-provider;
+        lyric-label: root.lyric-label;
+        lyric-loading: root.lyric-loading;
+        lyric-switching: root.lyric-switching;
+        lyric-translating: root.lyric-translating;
+        lyric-error: root.lyric-error;
         lyric-providers: root.lyric-providers;
         lyric-can-translate: root.lyric-can-translate;
         lyric-translate-on: root.lyric-translate-on;

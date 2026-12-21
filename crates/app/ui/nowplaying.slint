@@ -168,6 +168,11 @@ export component NowPlayingView inherits Rectangle {
     in property <bool> lyric-synced;
     in property <string> lyric-status;
     in property <string> lyric-provider;
+    in property <string> lyric-label;
+    in property <bool> lyric-loading;
+    in property <bool> lyric-switching;
+    in property <bool> lyric-translating;
+    in property <string> lyric-error;
     in property <[string]> lyric-providers;
     in property <bool> lyric-can-translate;
     in property <bool> lyric-translate-on;
@@ -521,9 +526,9 @@ export component NowPlayingView inherits Rectangle {
                     }
                 }
             }
-            // Right: queue, lyrics and comments
+            // Right: queue, lyrics and comments (weight 1, whatever the tab shows).
             Rectangle {
-                horizontal-stretch: 1;
+                width: (root.width - 48px - 40px) / 2.2;
                 background: Theme.surface;
                 border-radius: 16px;
                 border-width: 1px;
@@ -603,6 +608,11 @@ export component NowPlayingView inherits Rectangle {
                         synced: root.lyric-synced;
                         status: root.lyric-status;
                         provider: root.lyric-provider;
+                        label: root.lyric-label;
+                        loading: root.lyric-loading;
+                        switching: root.lyric-switching;
+                        translating: root.lyric-translating;
+                        error: root.lyric-error;
                         providers: root.lyric-providers;
                         can-translate: root.lyric-can-translate;
                         translate-on: root.lyric-translate-on;

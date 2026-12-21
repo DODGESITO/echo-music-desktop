@@ -1035,6 +1035,7 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
                 "newlist" => menu::action(app, ui, "lib-new-empty"),
                 "together" => together_view::open(app, ui),
                 "player" => ui.set_np_open(true),
+                "player-lyrics" => ui.invoke_open_np_tab(1),
                 _ => {}
             }
             return;

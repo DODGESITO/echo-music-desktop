@@ -27,7 +27,7 @@ Mismas tarjetas, títulos, textos y orden que en Kotlin, en cada pestaña:
 ## Reproductor
 
 - [x] Reproductor grande: "Guardar cola en una playlist" y "Resplandor de la portada" (AmbientGlow.kt).
-- [ ] Letras (LyricsPanel.kt): elegir la fuente, "Buscando letras en 7 fuentes...", "palabra por palabra" / "sin sincronizar", ocultar traducción.
+- [x] Letras (LyricsPanel.kt): elegir la fuente, "Buscando letras en 7 fuentes...", "palabra por palabra" / "sin sincronizar", ocultar traducción.
 - [ ] Aviso de actualización (UpdateBanner.kt): "Descargar", "Más tarde", "Omitir versión", "Reiniciar ahora", "Al cerrar".
 
 ## Biblioteca y pantallas

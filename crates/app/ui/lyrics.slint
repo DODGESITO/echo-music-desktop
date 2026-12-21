@@ -1,7 +1,7 @@
 // Lyrics drawer: the current line is highlighted and kept in view; clicking a synced line seeks.
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { IconButton } from "widgets.slint";
+import { Icon, Spinner } from "widgets.slint";
 
 export struct LyricRow {
     text: string,
@@ -64,23 +64,35 @@ component LyricLineView inherits Rectangle {
 }
 
 // Small text toggle ("Aa" for romanization).
-component TextToggle inherits Rectangle {
+// Kotlin's ToolChip ("Romanizar", "Traducir", "Ocultar traducción").
+component ToolChip inherits Rectangle {
     in property <string> label;
-    in property <bool> active;
+    in property <bool> selected;
+    in property <bool> busy;
     callback clicked;
-    width: 36px;
-    height: 36px;
-    border-radius: 18px;
-    background: t.has-hover ? #ffffff14 : transparent;
-    Text {
-        text: root.label;
-        color: root.active ? Theme.accent : t.has-hover ? Theme.text : Theme.text-secondary;
-        font-size: 14px;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    height: 26px;
+    border-radius: 13px;
+    background: root.selected ? Theme.accent.with-alpha(0.14) : t.has-hover ? Theme.surface-elevated : transparent;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent.with-alpha(0.6) : Theme.border;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        if root.busy: VerticalLayout {
+            alignment: center;
+            Spinner { size: 11px; }
+        }
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-size: 11px;
+            font-weight: root.selected ? 700 : 500;
+            vertical-alignment: center;
+        }
     }
     t := TouchArea {
+        enabled: !root.busy;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -90,10 +102,18 @@ export component LyricsPanel inherits Rectangle {
     in property <[LyricRow]> lines;
     in property <int> current: -1;
     in property <bool> synced;
-    // "Buscando letras…", "No hay letras…" or "" when lines are shown.
+    // A message shown instead of the lines ("Nada sonando.", "Letras no disponibles…").
     in property <string> status;
+    // Name of the source the lines came from (marked in the list).
     in property <string> provider;
     in property <[string]> providers;
+    // Kotlin's source label: "LRCLIB • sincronizada", "Buscando...", "Probando X..."…
+    in property <string> label;
+    in property <bool> loading;
+    in property <bool> switching;
+    in property <bool> translating;
+    // Why the translation failed (accent text under the bar).
+    in property <string> error;
     in property <bool> can-translate;
     in property <bool> translate-on;
     in property <bool> romanize-on;
@@ -104,75 +124,142 @@ export component LyricsPanel inherits Rectangle {
     callback toggle-romanize;
     callback close;
 
-    property <bool> picking;
-
+    // The chips inside must not cap the panel's width.
+    max-width: 100000px;
     // Lives in a tab of the expanded player, which draws the panel around it.
     TouchArea { }
     VerticalLayout {
         padding: 0px;
-        spacing: 8px;
+        spacing: 0px;
         HorizontalLayout {
-            spacing: 4px;
+            spacing: 6px;
             padding-right: 8px;
-            VerticalLayout {
+            // "FUENTE" and the source picker.
+            HorizontalLayout {
                 horizontal-stretch: 1;
-                alignment: center;
-                if root.provider != "": Text {
-                    text: "Fuente: " + root.provider;
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: "FUENTE";
                     color: Theme.text-muted;
                     font-size: 11px;
-                }
-            }
-            if root.can-romanize: TextToggle {
-                label: "Aa";
-                active: root.romanize-on;
-                clicked => { root.toggle-romanize(); }
-            }
-            if root.can-translate: IconButton {
-                icon: Icons.translate;
-                active: root.translate-on;
-                clicked => { root.toggle-translate(); }
-            }
-            IconButton {
-                icon: Icons.more;
-                active: root.picking;
-                clicked => { root.picking = !root.picking; }
-            }
-        }
-        if root.picking: VerticalLayout {
-            spacing: 2px;
-            padding-right: 8px;
-            Text {
-                text: "Buscar la letra en:";
-                color: Theme.text-secondary;
-                font-size: 12px;
-            }
-            for name[i] in root.providers: Rectangle {
-                height: 32px;
-                border-radius: 8px;
-                background: pick.has-hover ? #ffffff10 : transparent;
-                Text {
-                    x: 10px;
-                    text: name;
-                    color: name == root.provider ? Theme.accent : Theme.text;
-                    font-size: 13px;
+                    font-family: "Consolas";
+                    letter-spacing: 1px;
                     vertical-alignment: center;
                 }
-                pick := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.picking = false;
-                        root.pick-provider(i);
+                source := Rectangle {
+                    height: 26px;
+                    border-radius: 8px;
+                    background: Theme.surface-elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 4px;
+                        spacing: 6px;
+                        if root.switching: VerticalLayout {
+                            alignment: center;
+                            Spinner { size: 12px; }
+                        }
+                        Text {
+                            text: root.label;
+                            color: Theme.text;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Icon { d: Icons.arrow-drop-down; size: 18px; tint: Theme.text-secondary; }
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { picker.show(); }
+                    }
+                    picker := PopupWindow {
+                        x: 0;
+                        y: source.height + 4px;
+                        width: 220px;
+                        Rectangle {
+                            background: Theme.surface-elevated;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            VerticalLayout {
+                                padding: 6px;
+                                for name[i] in root.providers: Rectangle {
+                                    height: 34px;
+                                    border-radius: 6px;
+                                    background: pick.has-hover ? Theme.surface : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: name;
+                                            color: Theme.text;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        if name == root.provider: VerticalLayout {
+                                            alignment: center;
+                                            Icon { d: Icons.check; size: 16px; tint: Theme.accent; }
+                                        }
+                                    }
+                                    pick := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.pick-provider(i); }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
+            if root.lines.length > 0 && !root.loading && root.can-romanize: VerticalLayout {
+                alignment: center;
+                ToolChip {
+                    label: "Romanizar";
+                    selected: root.romanize-on;
+                    clicked => { root.toggle-romanize(); }
+                }
+            }
+            if root.lines.length > 0 && !root.loading && root.can-translate: VerticalLayout {
+                alignment: center;
+                ToolChip {
+                    label: root.translating ? "Traduciendo..." : root.translate-on ? "Ocultar traducción" : "Traducir";
+                    selected: root.translating || root.translate-on;
+                    busy: root.translating;
+                    clicked => { root.toggle-translate(); }
+                }
+            }
         }
-        if root.status != "": Text {
-            text: root.status;
-            color: Theme.text-secondary;
+        if root.error != "": Text {
+            text: root.error;
+            color: Theme.accent;
+            font-size: 11px;
             wrap: word-wrap;
         }
-        flick := ScrollView {
+        Rectangle { height: 10px; }
+        // Searching, or nothing to show: a centered message like Kotlin's CenterMessage.
+        if root.loading || (root.lines.length == 0 && root.status != ""): VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: center;
+                if root.loading: Spinner { size: 32px; }
+                if !root.loading: Icon { d: Icons.note; size: 40px; tint: Theme.text-muted; }
+            }
+            Text {
+                text: root.loading ? "Buscando letras en 7 fuentes..." : root.status;
+                color: Theme.text-muted;
+                font-size: 14px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if !root.loading && root.lines.length > 0: flick := ScrollView {
             vertical-stretch: 1;
             animate viewport-y { duration: 350ms; easing: ease-out; }
             VerticalLayout {
