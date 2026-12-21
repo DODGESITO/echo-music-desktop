@@ -54,6 +54,22 @@ impl YtMusic {
         Ok(parse_page(&self.browse_raw("FEmusic_explore", None)?))
     }
 
+    /// New albums and singles (Kotlin's `YouTube.newReleaseAlbums()`).
+    pub fn new_releases(&self) -> Result<Vec<Item>, Error> {
+        let page = parse_page(&self.browse_raw("FEmusic_new_releases_albums", None)?);
+        Ok(page.shelves.into_iter().flat_map(|s| s.items).collect())
+    }
+
+    /// Charts carousels (Kotlin's `ExploreService.loadCharts`, same params).
+    pub fn charts(&self) -> Result<Vec<Shelf>, Error> {
+        let page = parse_page(&self.browse_raw("FEmusic_charts", Some("ggMGCgQIgAQ%3D"))?);
+        Ok(page
+            .shelves
+            .into_iter()
+            .filter(|s| !s.title.is_empty() && !s.items.is_empty())
+            .collect())
+    }
+
     /// All moods and genres, as category buttons.
     pub fn moods_and_genres(&self) -> Result<Page, Error> {
         Ok(parse_page(

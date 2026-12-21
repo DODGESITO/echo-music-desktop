@@ -861,20 +861,25 @@ component ShelvesPage inherits ScrollView {
     in property <string> title;
     in property <[ShelfData]> shelves;
     in property <string> prefix;
+    in property <bool> refreshing;
     callback open-card(CardData);
     callback play(string, int);
+    callback refresh;
     VerticalLayout {
         padding-left: 28px;
         padding-right: 28px;
         padding-top: 20px;
         padding-bottom: 40px;
         spacing: 28px;
+        alignment: start;
         if root.title != "": PageTitle { text: root.title; }
         for shelf[i] in root.shelves: ShelfView {
             shelf: shelf;
             key: root.prefix + "/" + i;
+            refreshing: root.refreshing;
             open-card(card) => { root.open-card(card); }
             play(key, index) => { root.play(key, index); }
+            refresh => { root.refresh(); }
         }
     }
 }
@@ -1364,6 +1369,7 @@ export component AppWindow inherits Window {
     in property <[ShelfData]> explore;
     in property <bool> explore-loading;
     in property <string> explore-message;
+    callback explore-refresh;
 
     // Album, artist, playlist, category
     in property <DetailData> detail;
@@ -2037,8 +2043,10 @@ export component AppWindow inherits Window {
                             title: "";
                             shelves: root.explore;
                             prefix: "explore";
+                            refreshing: root.explore-loading;
                             open-card(card) => { root.open-card(card); }
                             play(key, i) => { root.play-list(key, i); }
+                            refresh => { root.explore-refresh(); }
                         }
                         if root.shown-page == Page.explore && root.explore.length == 0: Status {
                             loading: root.explore-loading;

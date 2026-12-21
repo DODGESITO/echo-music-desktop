@@ -454,6 +454,33 @@ pub(crate) fn parse_entry(entry: &Value) -> Option<Item> {
     if let Some(r) = entry.get("musicNavigationButtonRenderer") {
         return parse_nav_button(r);
     }
+    // A row that opens a page, like the charts' "Artistas top" list.
+    if let Some(r) = entry.get("musicResponsiveListItemRenderer")
+        && let Some(id) = r["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str()
+    {
+        let kind = match page_type(&r["navigationEndpoint"]) {
+            "MUSIC_PAGE_TYPE_ALBUM" => ItemKind::Album,
+            "MUSIC_PAGE_TYPE_PLAYLIST" => ItemKind::Playlist,
+            "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL" => ItemKind::Artist,
+            _ => return None,
+        };
+        let text = |column: usize| {
+            flex_runs(r, column)
+                .iter()
+                .filter_map(|run| run["text"].as_str())
+                .collect::<String>()
+        };
+        return Some(Item {
+            kind,
+            id: id.to_string(),
+            params: None,
+            title: text(0),
+            subtitle: text(1),
+            thumbnail: thumbnail_of(&r["thumbnail"]),
+            color: None,
+            song: None,
+        });
+    }
     let song = match entry.get("musicMultiRowListItemRenderer") {
         Some(r) => parse_episode(r, None)?,
         None => parse_list_item(entry.get("musicResponsiveListItemRenderer")?)?,
@@ -477,6 +504,25 @@ mod tests {
 
     fn run(text: &str) -> Value {
         json!({ "text": text })
+    }
+
+    #[test]
+    fn chart_artist_rows_become_artist_items() {
+        let row = json!({ "musicResponsiveListItemRenderer": {
+            "navigationEndpoint": { "browseEndpoint": { "browseId": "UC123",
+                "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig":
+                    { "pageType": "MUSIC_PAGE_TYPE_ARTIST" } } } },
+            "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://a/b" } ] } } },
+            "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ run("Anuel AA") ] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ run("30 M de suscriptores") ] } } }
+            ] } });
+        let item = parse_entry(&row).unwrap();
+        assert_eq!(item.kind, ItemKind::Artist);
+        assert_eq!(item.id, "UC123");
+        assert_eq!(item.title, "Anuel AA");
+        assert_eq!(item.subtitle, "30 M de suscriptores");
+        assert_eq!(item.thumbnail.as_deref(), Some("https://a/b"));
     }
 
     fn linked(text: &str, page: &str, id: &str) -> Value {

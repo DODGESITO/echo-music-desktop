@@ -34,6 +34,10 @@ export struct SongColumn {
 export struct ShelfData {
     title: string,
     is-songs: bool,
+    // Mood and genre buttons in rows (Kotlin's MoodChip FlowRow) instead of a carousel.
+    chips: bool,
+    // Shows Kotlin's "Actualizar" button next to the title (Lanzamientos nuevos).
+    refresh: bool,
     cards: [CardData],
     columns: [SongColumn],
 }
@@ -929,12 +933,49 @@ export component Card inherits Rectangle {
 }
 
 // A titled, horizontally scrolling row of cards or song columns.
+// Kotlin's MoodChip: 190 × 46 with YouTube's color stripe on the left.
+component MoodChip inherits Rectangle {
+    in property <CardData> card;
+    callback clicked;
+    width: 190px;
+    height: 46px;
+    border-radius: 10px;
+    clip: true;
+    background: touch.has-hover ? Theme.surface-elevated : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    Rectangle {
+        x: 0;
+        width: 6px;
+        height: parent.height;
+        background: root.card.color;
+    }
+    Text {
+        x: 18px;
+        width: parent.width - 26px;
+        text: root.card.title;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 500;
+        overflow: elide;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component ShelfView inherits VerticalLayout {
     in property <ShelfData> shelf;
     // Name of this shelf's song list for Rust (for example "home/2").
     in property <string> key;
+    // The refresh button spins while the page reloads.
+    in property <bool> refreshing;
     callback open-card(CardData);
     callback play(string, int);
+    callback refresh;
     spacing: 10px;
     HorizontalLayout {
         spacing: 4px;
@@ -947,21 +988,43 @@ export component ShelfView inherits VerticalLayout {
             horizontal-stretch: 1;
             vertical-alignment: center;
         }
-        IconButton {
+        if root.shelf.refresh && root.refreshing: VerticalLayout {
+            alignment: center;
+            Spinner { size: 14px; }
+        }
+        if root.shelf.refresh && !root.refreshing: IconButton {
+            icon: Icons.refresh;
+            icon-size: 18px;
+            tint: Theme.text-muted;
+            clicked => { root.refresh(); }
+        }
+        if !root.shelf.chips: IconButton {
             icon: Icons.chevron-left;
             enabled: flick.viewport-x < 0;
             clicked => { flick.viewport-x = min(0, flick.viewport-x + flick.width * 0.8); }
         }
-        IconButton {
+        if !root.shelf.chips: IconButton {
             icon: Icons.chevron-right;
             enabled: flick.viewport-x > flick.width - flick.viewport-width + 1px;
             clicked => { flick.viewport-x = max(flick.width - flick.viewport-width, flick.viewport-x - flick.width * 0.8); }
         }
     }
+    // Chips wrap into rows like Kotlin's FlowRow (10 px apart).
+    if root.shelf.chips: chips := Rectangle {
+        property <int> columns: max(1, floor((root.width + 10px) / 200px));
+        height: ceil(root.shelf.cards.length / self.columns) * 56px - 10px;
+        for card[i] in root.shelf.cards: MoodChip {
+            x: mod(i, chips.columns) * 200px;
+            y: floor(i / chips.columns) * 56px;
+            card: card;
+            clicked => { root.open-card(card); }
+        }
+    }
     flick := Flickable {
+        visible: !root.shelf.chips;
         // Arrows scroll it, so the mouse wheel keeps scrolling the page.
         interactive: false;
-        height: root.shelf.is-songs ? 240px : 222px;
+        height: root.shelf.chips ? 0px : root.shelf.is-songs ? 240px : 222px;
         viewport-width: row.preferred-width;
         animate viewport-x { duration: 250ms; easing: ease-out; }
         row := HorizontalLayout {

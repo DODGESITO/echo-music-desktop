@@ -629,6 +629,9 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_local_search(|_| {
         with_app(show_library);
     });
+    ui.on_explore_refresh(|| {
+        with_app(load_explore);
+    });
     ui.on_local_shuffle(|| {
         with_app(offline::shuffle_play);
     });
@@ -1156,26 +1159,69 @@ fn reload_content(app: &mut App, ui: &AppWindow) {
     }
 }
 
+/// Explorar → Descubrir like Kotlin's DiscoverPane: "Lanzamientos nuevos", the charts and the
+/// moods and genres as chips. The three load at once; each part is left out if it fails.
 fn load_explore(app: &mut App, ui: &AppWindow) {
+    if ui.get_explore_loading() {
+        return;
+    }
     ui.set_explore_loading(true);
     ui.set_explore_message(SharedString::new());
     let yt = app.yt.clone();
     thread::spawn(move || {
-        let result = yt.explore();
+        let (releases, charts, moods) = thread::scope(|s| {
+            let releases = s.spawn(|| yt.new_releases());
+            let charts = s.spawn(|| yt.charts());
+            let moods = s.spawn(|| yt.moods_and_genres());
+            (
+                releases.join().unwrap_or(Ok(Vec::new())),
+                charts.join().unwrap_or(Ok(Vec::new())),
+                moods.join().unwrap_or(Ok(Default::default())),
+            )
+        });
         later(move |app, ui| {
             ui.set_explore_loading(false);
-            match result {
-                Ok(page) => {
-                    app.explore_loaded = true;
-                    ui.set_explore(shelves(app, "explore", &page.shelves));
-                }
-                Err(error) => {
-                    log::warn!("explore failed: {error}");
-                    ui.set_explore_message(
-                        network_message(&error, "No se pudo cargar Explorar.").into(),
-                    );
+            let mut list = Vec::new();
+            let mut failed = 0;
+            match releases {
+                Ok(items) if !items.is_empty() => list.push(Shelf {
+                    title: "Lanzamientos nuevos".into(),
+                    items,
+                }),
+                Ok(_) => {}
+                Err(e) => {
+                    log::warn!("new releases: {e}");
+                    failed += 1;
                 }
             }
+            match charts {
+                Ok(charts) => list.extend(charts),
+                Err(e) => {
+                    log::warn!("charts: {e}");
+                    failed += 1;
+                }
+            }
+            match moods {
+                Ok(page) => list.extend(page.shelves),
+                Err(e) => {
+                    log::warn!("moods: {e}");
+                    failed += 1;
+                }
+            }
+            if list.is_empty() {
+                ui.set_explore(ModelRc::default());
+                ui.set_explore_message(
+                    if failed > 0 {
+                        "No se pudo cargar Descubrir"
+                    } else {
+                        "Descubrir no tiene nada que mostrar ahora."
+                    }
+                    .into(),
+                );
+                return;
+            }
+            app.explore_loaded = true;
+            ui.set_explore(shelves(app, "explore", &list));
         });
     });
 }
@@ -1979,6 +2025,8 @@ fn shelves(app: &mut App, prefix: &str, list: &[Shelf]) -> ModelRc<ShelfData> {
             out.push(ShelfData {
                 title: shelf.title.as_str().into(),
                 is_songs: true,
+                chips: false,
+                refresh: false,
                 cards: ModelRc::default(),
                 columns: ModelRc::new(VecModel::from(columns)),
             });
@@ -1987,6 +2035,8 @@ fn shelves(app: &mut App, prefix: &str, list: &[Shelf]) -> ModelRc<ShelfData> {
             out.push(ShelfData {
                 title: shelf.title.as_str().into(),
                 is_songs: false,
+                chips: items.iter().all(|it| it.kind == ItemKind::Category),
+                refresh: prefix == "explore" && i == 0 && shelf.title == "Lanzamientos nuevos",
                 cards: ModelRc::new(VecModel::from(cards)),
                 columns: ModelRc::default(),
             });
