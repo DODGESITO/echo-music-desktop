@@ -204,6 +204,10 @@ fn peers_found(app: &mut App, ui: &AppWindow, found: Vec<Peer>) {
     show(app, ui);
 }
 
+fn seconds_left(at: Instant) -> i32 {
+    at.saturating_duration_since(Instant::now()).as_secs() as i32
+}
+
 /// Every second: keeps the pairing code fresh, follows the phone when it plays, syncs.
 fn tick(app: &mut App, ui: &AppWindow) {
     let c = &mut app.connect;
@@ -226,6 +230,12 @@ fn tick(app: &mut App, ui: &AppWindow) {
     {
         app.connect.incoming = None;
         show(app, ui);
+    }
+    if let Some(code) = app.connect.host_code.current() {
+        ui.set_cn_code_left(seconds_left(code.expires));
+    }
+    if let Some(incoming) = &app.connect.incoming {
+        ui.set_cn_incoming_left(seconds_left(incoming.expires));
     }
     poll_remote(app);
     if app.connect.settings.is_paired() && app.connect.ticks % 300 == 15 {
@@ -1153,6 +1163,7 @@ pub fn show(app: &App, ui: &AppWindow) {
         Some(code) => {
             ui.set_cn_host_code(format!("{} {}", &code.code[..3], &code.code[3..]).into());
             ui.set_cn_host_peer(code.peer.name.as_str().into());
+            ui.set_cn_code_left(seconds_left(code.expires));
         }
         None => ui.set_cn_host_code(SharedString::new()),
     }
@@ -1161,6 +1172,7 @@ pub fn show(app: &App, ui: &AppWindow) {
             ui.set_cn_incoming_peer(incoming.peer.name.as_str().into());
             ui.set_cn_incoming_error(incoming.error.as_str().into());
             ui.set_cn_incoming_busy(incoming.busy);
+            ui.set_cn_incoming_left(seconds_left(incoming.expires));
         }
         None => ui.set_cn_incoming_peer(SharedString::new()),
     }

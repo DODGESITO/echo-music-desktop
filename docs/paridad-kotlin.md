@@ -35,12 +35,13 @@ Mismas tarjetas, títulos, textos y orden que en Kotlin, en cada pestaña:
 - [x] En este PC (LocalMusicContent.kt): carpetas con botón quitar, "Escaneando... N", buscador, "Usar mi carpeta Música", "Aleatorio".
 - [x] Descubrir (DiscoverPane.kt): "Lanzamientos nuevos", error y "Volver a Descubrir".
 - [x] Music Flow (MusicFlowScreen.kt): mismo diseño, "Restaurar la cola anterior", sin conexión, opinión ("No recomendar nunca más").
-- [ ] Biblioteca de Spotify (SpotifyLibraryContent.kt): "Volver a traer de Spotify" y textos.
-- [ ] Artista (ArtistModal.kt): "Bloquear artista" / "Desbloquear artista".
+- [x] Biblioteca de Spotify (SpotifyLibraryContent.kt): "Volver a traer de Spotify" y textos.
+- [x] Artista (ArtistModal.kt): "Bloquear artista" / "Desbloquear artista".
 
 ## Ventanas
 
-- [ ] Escuchar juntos en sala: copiar código, anfitrión/invitado, participantes con "Hacer Anfitrión" y "Expulsar", aprobar automáticamente, aviso de control.
-- [ ] Echo Connect (EchoConnectUi.kt): "Echo Connect: elegir dónde suena", controles del celular (anterior, reproducir/pausar, siguiente, "Escuchar aquí"), código que cambia y última sincronización.
-- [ ] Isla dinámica: flechas de página, bajar/subir volumen, mostrar/ocultar letra.
-- [ ] Textos menores: Echo Find "Quitar del historial", ecualizador "Rango: -12 dB a +12 dB", Wrapped "Pistas iniciadas", mini reproductor, inicio de sesión de YouTube.
+- [x] Escuchar juntos en sala: copiar código, anfitrión/invitado, participantes con "Hacer Anfitrión" y "Expulsar", aprobar automáticamente, aviso de control.
+- [x] Echo Connect (EchoConnectUi.kt): "Echo Connect: elegir dónde suena", controles del celular (anterior, reproducir/pausar, siguiente, "Escuchar aquí"), código que cambia y última sincronización.
+- [x] Isla dinámica: flechas de página, bajar/subir volumen, mostrar/ocultar letra.
+- [x] Textos menores: Echo Find "Quitar del historial", ecualizador "Rango: -12 dB a +12 dB", Wrapped "Pistas iniciadas".
+- [ ] Revisar textos del mini reproductor y del inicio de sesión de YouTube contra Kotlin.

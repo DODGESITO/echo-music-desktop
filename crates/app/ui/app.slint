@@ -261,7 +261,67 @@ component BarButton inherits IconButton {
     icon-size: 18px;
 }
 
+// One place to play in Echo Connect's "REPRODUCIR EN" menu.
+component DeviceRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> selected;
+    callback clicked;
+    height: 48px;
+    border-radius: 6px;
+    background: device-touch.has-hover ? Theme.surface : transparent;
+    device-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                d: root.icon;
+                tint: root.selected ? Theme.accent : Theme.text-secondary;
+                size: 20px;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                color: Theme.text-secondary;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+        if root.selected: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.accent;
+            }
+        }
+    }
+}
+
 component PlayerBar inherits Rectangle {
+    // Echo Connect: the paired phone ("" hides the button), this PC's name, music on the phone.
+    in property <string> cn-phone;
+    in property <string> cn-pc;
+    in property <bool> cn-remote;
+    callback cn-play-here;
+    callback cn-play-on-phone;
     in property <SongRow> song;
     in property <bool> has-song;
     in property <bool> playing;
@@ -492,6 +552,60 @@ component PlayerBar inherits Rectangle {
                 BarButton {
                     icon: Icons.radio;
                     clicked => { root.now-action("radio"); }
+                }
+            }
+            if root.cn-phone != "": VerticalLayout {
+                alignment: center;
+                BarButton {
+                    icon: root.cn-remote ? Icons.cast-connected : Icons.cast;
+                    active: root.cn-remote;
+                    clicked => { device-menu.show(); }
+                }
+                device-menu := PopupWindow {
+                    x: -200px;
+                    y: -150px;
+                    width: 260px;
+                    Rectangle {
+                        background: Theme.surface-elevated;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 6px;
+                            Text {
+                                text: "REPRODUCIR EN";
+                                color: Theme.text-muted;
+                                font-size: 10px;
+                                font-family: "Consolas";
+                                letter-spacing: 1px;
+                                height: 26px;
+                                vertical-alignment: center;
+                                x: 10px;
+                            }
+                            DeviceRow {
+                                icon: Icons.computer;
+                                title: "Esta PC";
+                                subtitle: root.cn-pc;
+                                selected: !root.cn-remote;
+                                clicked => {
+                                    if root.cn-remote {
+                                        root.cn-play-here();
+                                    }
+                                }
+                            }
+                            DeviceRow {
+                                icon: Icons.smartphone;
+                                title: root.cn-phone;
+                                subtitle: root.cn-remote ? "Sonando ahora" : "Celular emparejado";
+                                selected: root.cn-remote;
+                                clicked => {
+                                    if !root.cn-remote {
+                                        root.cn-play-on-phone();
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             VerticalLayout {
@@ -1069,7 +1183,7 @@ component DetailBanner inherits Rectangle {
                     primary: true;
                     clicked => { root.play-all(false); }
                 }
-                if !root.playlist && root.has-songs: LibraryAction {
+                if !root.playlist && !root.artist && root.has-songs: LibraryAction {
                     text: "Aleatorio";
                     icon: Icons.shuffle;
                     clicked => { root.play-all(true); }
@@ -1400,6 +1514,8 @@ export component AppWindow inherits Window {
     in property <int> local-scan-count: -1;
     in property <bool> local-music-dir;
     in property <bool> detail-artist-blocked;
+    callback lt-make-host(string);
+    callback lt-kick(string);
     in property <int> local-total;
     in-out property <string> local-query;
     callback local-add-folder;
@@ -1488,6 +1604,9 @@ export component AppWindow inherits Window {
     callback cn-send-to-phone;
     callback cn-play-here;
     in property <string> cn-host-code;
+    // Seconds until the pairing code (ours / the phone's) changes.
+    in property <int> cn-code-left;
+    in property <int> cn-incoming-left;
     in property <string> cn-host-peer;
     in property <string> cn-incoming-peer;
     in property <string> cn-incoming-error;
@@ -2652,6 +2771,14 @@ export component AppWindow inherits Window {
                     spacing: 10px;
                     alignment: stretch;
                     VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            d: Icons.cast-connected;
+                            tint: Theme.accent;
+                            size: 18px;
+                        }
+                    }
+                    VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
                         Text {
@@ -2661,7 +2788,7 @@ export component AppWindow inherits Window {
                             font-weight: 700;
                         }
                         Text {
-                            text: root.cn-remote-artist == "" ? root.cn-remote-title : root.cn-remote-title + " · " + root.cn-remote-artist;
+                            text: root.cn-remote-title == "" ? "Conectando…" : root.cn-remote-artist == "" ? root.cn-remote-title : root.cn-remote-title + " · " + root.cn-remote-artist;
                             color: Theme.text;
                             font-size: 13px;
                             overflow: elide;
@@ -2683,7 +2810,7 @@ export component AppWindow inherits Window {
                         clicked => { root.cn-remote("next"); }
                     }
                     PillButton {
-                        text: "Traer aquí";
+                        text: "Escuchar aquí";
                         y: (parent.height - self.height) / 2;
                         clicked => { root.cn-remote("here"); }
                     }
@@ -2695,6 +2822,11 @@ export component AppWindow inherits Window {
                 }
             }
             PlayerBar {
+                cn-phone: root.cn-enabled ? root.cn-paired-name : "";
+                cn-pc: root.cn-device;
+                cn-remote: root.cn-remote-name != "";
+                cn-play-here => { root.cn-play-here(); }
+                cn-play-on-phone => { root.cn-send-to-phone(); }
                 song: root.now;
                 has-song: root.has-song;
                 playing: root.playing;
@@ -2903,7 +3035,7 @@ export component AppWindow inherits Window {
                 padding: 22px;
                 spacing: 14px;
                 Text {
-                    text: "Echo Connect";
+                    text: root.cn-host-code != "" ? "Emparejar con " + root.cn-host-peer : root.cn-incoming-peer + " quiere conectarse";
                     color: Theme.text;
                     font-size: 18px;
                     font-weight: 700;
@@ -2911,7 +3043,7 @@ export component AppWindow inherits Window {
                 if root.cn-host-code != "": VerticalLayout {
                     spacing: 12px;
                     Text {
-                        text: "Escribe este código en " + root.cn-host-peer + ":";
+                        text: "Escribe este código en el aviso que apareció en " + root.cn-host-peer + ".";
                         color: Theme.text-secondary;
                         wrap: word-wrap;
                     }
@@ -2924,7 +3056,7 @@ export component AppWindow inherits Window {
                         horizontal-alignment: center;
                     }
                     Text {
-                        text: "Cambia cada minuto hasta que lo escribas.";
+                        text: "Cambia en " + root.cn-code-left + " s";
                         color: Theme.text-muted;
                         font-size: 12px;
                         horizontal-alignment: center;
@@ -2940,7 +3072,7 @@ export component AppWindow inherits Window {
                 if root.cn-host-code == "" && root.cn-incoming-peer != "": VerticalLayout {
                     spacing: 12px;
                     Text {
-                        text: root.cn-incoming-peer + " quiere conectarse. Escribe el código de 6 números que muestra el celular:";
+                        text: "Escribe el código de 6 números que muestra " + root.cn-incoming-peer + ". Si no pediste esto, cancela.";
                         color: Theme.text-secondary;
                         wrap: word-wrap;
                     }
@@ -2950,9 +3082,10 @@ export component AppWindow inherits Window {
                         enabled: !root.cn-incoming-busy;
                         accepted => { root.cn-submit-code(self.text); }
                     }
-                    if root.cn-incoming-error != "": Text {
-                        text: root.cn-incoming-error;
-                        color: Theme.accent;
+                    Text {
+                        text: root.cn-incoming-error != "" ? root.cn-incoming-error : root.cn-incoming-left > 0 ? "El código del celular cambia en " + root.cn-incoming-left + " s" : "Usa el código nuevo que muestra el celular";
+                        color: root.cn-incoming-error != "" ? Theme.accent : Theme.text-muted;
+                        font-size: 12px;
                         wrap: word-wrap;
                     }
                     HorizontalLayout {
@@ -2986,6 +3119,13 @@ export component AppWindow inherits Window {
         requests: root.lt-requests;
         chat: root.lt-chat;
         chat-enabled: root.lt-chat-enabled;
+        has-track: root.has-song;
+        track-title: root.now.title;
+        track-artist: root.now.subtitle;
+        track-cover: root.now.art-url;
+        track-playing: root.playing;
+        make-host(id) => { root.lt-make-host(id); }
+        kick(id) => { root.lt-kick(id); }
         create => { root.lt-create(); }
         join(code) => { root.lt-join(code); }
         leave => { root.lt-leave(); }

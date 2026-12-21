@@ -116,11 +116,13 @@ fn show(app: &mut App, ui: &AppWindow) {
             note: if !connected {
                 "Desconectado"
             } else if *id == t.host_id {
-                "Anfitrión"
+                "Anfitrión • Controla"
             } else {
                 "Oyente"
             }
             .into(),
+            is_host: *id == t.host_id,
+            me: *id == t.my_id,
         })
         .collect();
     ui.set_lt_people(ModelRc::new(VecModel::from(people)));
@@ -131,6 +133,8 @@ fn show(app: &mut App, ui: &AppWindow) {
             id: id.as_str().into(),
             name: name.as_str().into(),
             note: SharedString::new(),
+            is_host: false,
+            me: false,
         })
         .collect();
     ui.set_lt_requests(ModelRc::new(VecModel::from(requests)));
@@ -236,6 +240,23 @@ pub fn answer(app: &mut App, ui: &AppWindow, user_id: &str, accept: bool) {
     }
     app.together.requests.retain(|(id, _)| id != user_id);
     show(app, ui);
+}
+
+/// Kotlin's "Hacer Anfitrión (Ceder control)".
+pub fn make_host(app: &mut App, _ui: &AppWindow, user_id: &str) {
+    if let Some(s) = &app.together.session {
+        s.send("transfer_host", Some(json!({ "new_host_id": user_id })));
+    }
+}
+
+/// Kotlin's "Expulsar".
+pub fn kick(app: &mut App, _ui: &AppWindow, user_id: &str) {
+    if let Some(s) = &app.together.session {
+        s.send(
+            "kick_user",
+            Some(json!({ "user_id": user_id, "reason": "El anfitrión te expulsó de la sala" })),
+        );
+    }
 }
 
 pub fn send_chat(app: &mut App, _ui: &AppWindow, text: &str) {

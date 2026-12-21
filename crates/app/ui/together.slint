@@ -1,13 +1,15 @@
 // "Escuchar juntos" (port of the Kotlin ListenTogetherModal).
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Icons } from "theme.slint";
+import { Theme, Icons, Art } from "theme.slint";
 import { PillButton, Chip, Icon, IconButton, Switch, TextField } from "widgets.slint";
 
 export struct TogetherPerson {
     id: string,
     name: string,
-    // "Anfitrión", "Oyente", "Desconectado"…
+    // "Anfitrión • Controla", "Oyente", "Desconectado"…
     note: string,
+    is-host: bool,
+    me: bool,
 }
 
 export struct TogetherChat {
@@ -47,6 +49,16 @@ export component TogetherDialog inherits Rectangle {
     in property <[TogetherPerson]> requests;
     in property <[TogetherChat]> chat;
     in property <bool> chat-enabled: true;
+    // What is playing (Kotlin's "EN REPRODUCCIÓN" card).
+    in property <bool> has-track;
+    in property <string> track-title;
+    in property <string> track-artist;
+    in property <string> track-cover;
+    in property <bool> track-playing;
+    property <bool> joining;
+    property <bool> copied;
+    callback make-host(string);
+    callback kick(string);
     callback create;
     callback join(string);
     callback leave;
@@ -199,6 +211,7 @@ export component TogetherDialog inherits Rectangle {
                 vertical-stretch: 1;
                 VerticalLayout {
                     spacing: 12px;
+                    alignment: start;
                     Heading { text: "TU NOMBRE / APODO"; }
                     TextField {
                         text <=> root.username;
@@ -239,7 +252,7 @@ export component TogetherDialog inherits Rectangle {
                             HorizontalLayout {
                                 alignment: start;
                                 PillButton {
-                                    text: root.state == 1 ? "Conectando…" : "Crear Sala Ahora";
+                                    text: root.state == 1 && !root.joining ? "Creando sala..." : "Crear Sala Ahora";
                                     icon: Icons.person;
                                     primary: true;
                                     clicked => {
@@ -278,9 +291,10 @@ export component TogetherDialog inherits Rectangle {
                                 }
                                 PillButton {
                                     horizontal-stretch: 0;
-                                    text: "Unirse a la Sala";
+                                    text: root.state == 1 && root.joining ? "Uniéndose..." : "Unirse a la Sala";
                                     clicked => {
                                         if root.state == 0 {
+                                            root.joining = true;
                                             root.join(code-input.text);
                                         }
                                     }
@@ -289,7 +303,7 @@ export component TogetherDialog inherits Rectangle {
                         }
                     }
                     Text {
-                        text: "Compatible con la app Echo Music de celular y bots de Discord que usen el mismo servidor.";
+                        text: "Compatible al 100% con la app Echo Music de celular y bots de Discord que usen el servidor de Metroserver.";
                         color: Theme.text-muted;
                         font-size: 11px;
                         wrap: word-wrap;
@@ -310,14 +324,41 @@ export component TogetherDialog inherits Rectangle {
                         letter-spacing: 3px;
                     }
                     Text {
-                        text: root.host ? "Eres el anfitrión: lo que escuchas suena para todos." : "Eres oyente: escuchas lo que pone el anfitrión.";
-                        color: Theme.text-secondary;
-                        font-size: 12px;
+                        text: root.host ? "Eres el ANFITRIÓN de la sesión" : "Conectado como INVITADO";
+                        color: root.host ? Theme.accent : #4CAF50;
+                        font-size: 11px;
+                        font-weight: 700;
                     }
+                }
+                // Hidden field used to put the code on the clipboard.
+                code-copy := TextInput {
+                    width: 0px;
+                    height: 0px;
+                    visible: false;
+                    text: root.code;
                 }
                 VerticalLayout {
                     alignment: center;
                     spacing: 8px;
+                    PillButton {
+                        text: root.copied ? "¡Copiado!" : "Copiar Código";
+                        icon: root.copied ? Icons.check : Icons.content-copy;
+                        clicked => {
+                            code-copy.select-all();
+                            code-copy.copy();
+                            code-copy.clear-selection();
+                            root.copied = true;
+                            copied-timer.running = true;
+                        }
+                    }
+                    copied-timer := Timer {
+                        interval: 2s;
+                        running: false;
+                        triggered => {
+                            root.copied = false;
+                            self.running = false;
+                        }
+                    }
                     if !root.host: PillButton {
                         text: "Resincronizar";
                         icon: Icons.refresh;
@@ -330,14 +371,82 @@ export component TogetherDialog inherits Rectangle {
                     }
                 }
             }
+            if root.state == 2 && root.has-track: Rectangle {
+                border-radius: 12px;
+                background: Theme.surface-elevated;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 46px;
+                        height: 46px;
+                        border-radius: 8px;
+                        clip: true;
+                        background: Theme.surface;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: Art.get(root.track-cover, Art.revision);
+                            image-fit: ImageFit.cover;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: root.track-title;
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.track-artist;
+                            color: Theme.text-secondary;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            border-radius: 6px;
+                            background: Theme.accent.with-alpha(0.15);
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                padding-top: 4px;
+                                padding-bottom: 4px;
+                                Text {
+                                    text: root.track-playing ? "EN REPRODUCCIÓN" : "PAUSADO";
+                                    color: Theme.accent;
+                                    font-size: 9px;
+                                    font-weight: 700;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if root.state == 2 && root.host: HorizontalLayout {
                 spacing: 12px;
-                Text {
-                    text: "Aprobar solicitudes automáticamente";
-                    color: Theme.text;
-                    font-size: 13px;
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    vertical-alignment: center;
+                    alignment: center;
+                    Text {
+                        text: "Aprobar solicitudes automáticamente";
+                        color: Theme.text;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: "Permite que tu celular u otros oyentes se unan de inmediato";
+                        color: Theme.text-muted;
+                        font-size: 10px;
+                        wrap: word-wrap;
+                    }
                 }
                 Switch {
                     checked <=> root.auto-approve;
@@ -356,6 +465,31 @@ export component TogetherDialog inherits Rectangle {
                 Switch {
                     checked <=> root.guests-control;
                     toggled => { root.settings-changed(); }
+                }
+            }
+            if root.state == 2 && root.host: Rectangle {
+                border-radius: 8px;
+                background: Theme.surface-elevated;
+                border-width: 1px;
+                border-color: #FFB30059;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 8px;
+                    Icon {
+                        d: Icons.star;
+                        tint: #FFB300;
+                        size: 15px;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Control de música: El Anfitrión controla la reproducción. Toca la estrella ⭐ junto a cualquier oyente para cederle el control.";
+                        color: Theme.text-secondary;
+                        font-size: 10px;
+                        wrap: word-wrap;
+                    }
                 }
             }
             if root.state == 2 && root.requests.length > 0: Heading {
@@ -399,8 +533,20 @@ export component TogetherDialog inherits Rectangle {
                     }
                     Text {
                         text: p.note;
-                        color: Theme.text-secondary;
+                        color: p.is-host ? Theme.accent : Theme.text-secondary;
                         font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    if root.host && !p.me && !p.is-host: IconButton {
+                        icon: Icons.star;
+                        icon-size: 16px;
+                        tint: #FFB300;
+                        clicked => { root.make-host(p.id); }
+                    }
+                    if root.host && !p.me && !p.is-host: IconButton {
+                        icon: Icons.person-remove;
+                        icon-size: 16px;
+                        clicked => { root.kick(p.id); }
                     }
                 }
             }

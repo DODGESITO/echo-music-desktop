@@ -683,6 +683,12 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_lt_answer(|id, accept| {
         with_app(|app, ui| together_view::answer(app, ui, &id, accept));
     });
+    ui.on_lt_make_host(|id| {
+        with_app(|app, ui| together_view::make_host(app, ui, &id));
+    });
+    ui.on_lt_kick(|id| {
+        with_app(|app, ui| together_view::kick(app, ui, &id));
+    });
     ui.on_lt_send_chat(|text| {
         with_app(|app, ui| together_view::send_chat(app, ui, &text));
     });
