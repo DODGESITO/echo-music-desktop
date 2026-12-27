@@ -1,5 +1,5 @@
-//! Lyrics translation with the user's own API key: OpenRouter (or any OpenAI-style endpoint),
-//! DeepL or Mistral. Port of the Kotlin `LyricsTransformService.translate` and the phone app's
+//! Lyrics translation: Kilo (free, without a key), or with the user's own API key OpenRouter (or
+//! any OpenAI-style endpoint), DeepL or Mistral. Port of the Kotlin `LyricsTransformService.translate` and the phone app's
 //! AI services (same prompts).
 
 use serde_json::{Value, json};
@@ -12,16 +12,33 @@ pub enum Service {
     OpenRouter,
     DeepL,
     Mistral,
+    /// Free gateway that needs no key, as in the phone app.
+    Kilo,
 }
 
+const KILO_URL: &str = "https://api.kilo.ai/api/gateway/chat/completions";
+
+/// Free too, and quick: used first for lyrics when the user has not chosen a model.
+const KILO_FAST_MODEL: &str = "upstage/solar-mini-4-5-free";
+
 impl Service {
-    pub const ALL: [Service; 3] = [Service::OpenRouter, Service::DeepL, Service::Mistral];
+    pub const ALL: [Service; 4] = [
+        Service::OpenRouter,
+        Service::DeepL,
+        Service::Mistral,
+        Service::Kilo,
+    ];
+
+    pub fn needs_key(self) -> bool {
+        self != Service::Kilo
+    }
 
     pub fn id(self) -> &'static str {
         match self {
             Service::OpenRouter => "OPENROUTER",
             Service::DeepL => "DEEPL",
             Service::Mistral => "MISTRAL",
+            Service::Kilo => "KILO",
         }
     }
 
@@ -30,6 +47,7 @@ impl Service {
             Service::OpenRouter => "OpenRouter",
             Service::DeepL => "DeepL",
             Service::Mistral => "Mistral",
+            Service::Kilo => "Kilo (gratis)",
         }
     }
 
@@ -45,6 +63,7 @@ impl Service {
             Service::OpenRouter => "openrouter/free",
             Service::DeepL => "",
             Service::Mistral => "mistral-small-latest",
+            Service::Kilo => "kilo-auto/free",
         }
     }
 }
@@ -56,6 +75,32 @@ pub struct Settings<'a> {
     pub language: &'a str,
     pub model: &'a str,
     pub base_url: &'a str,
+}
+
+impl Settings<'_> {
+    fn missing_key(&self) -> bool {
+        self.service.needs_key() && self.api_key.trim().is_empty()
+    }
+
+    /// The Authorization header. A key saved for another service is never sent to Kilo.
+    fn bearer(&self) -> Option<String> {
+        self.service
+            .needs_key()
+            .then(|| format!("Bearer {}", self.api_key.trim()))
+    }
+
+    fn chat_url(&self) -> Result<String, String> {
+        let url = match self.service {
+            Service::Mistral => "https://api.mistral.ai/v1/chat/completions",
+            Service::Kilo => KILO_URL,
+            _ if self.base_url.trim().is_empty() => DEFAULT_OPENROUTER_URL,
+            _ => self.base_url.trim(),
+        };
+        if !url.starts_with("https://") && !url.starts_with("http://") {
+            return Err("La dirección del servicio no es válida.".into());
+        }
+        Ok(url.to_string())
+    }
 }
 
 fn agent(timeout_secs: u64) -> ureq::Agent {
@@ -73,15 +118,15 @@ fn agent(timeout_secs: u64) -> ureq::Agent {
         .into()
 }
 
-/// One question to the user's AI (OpenRouter or Mistral; DeepL only translates). Returns the
+/// One question to the chosen AI (DeepL only translates). Returns the
 /// model's answer text. Used by the AI playlists.
 pub fn ask(s: &Settings, system: Option<&str>, user: &str) -> Result<String, String> {
-    if s.api_key.trim().is_empty() {
+    if s.missing_key() {
         return Err("Falta la clave de IA. Pégala en Ajustes → Traducción de letras.".into());
     }
     if s.service == Service::DeepL {
         return Err(
-            "DeepL solo traduce. Para crear playlists elige OpenRouter o Mistral en Ajustes."
+            "DeepL solo traduce. Para crear playlists elige Kilo, OpenRouter o Mistral en Ajustes."
                 .into(),
         );
     }
@@ -90,14 +135,7 @@ pub fn ask(s: &Settings, system: Option<&str>, user: &str) -> Result<String, Str
     } else {
         s.model.trim()
     };
-    let url = match s.service {
-        Service::Mistral => "https://api.mistral.ai/v1/chat/completions".to_string(),
-        _ if s.base_url.trim().is_empty() => DEFAULT_OPENROUTER_URL.to_string(),
-        _ => s.base_url.trim().to_string(),
-    };
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("La dirección del servicio no es válida.".into());
-    }
+    let url = s.chat_url()?;
     let mut messages = Vec::new();
     if let Some(system) = system {
         messages.push(json!({ "role": "system", "content": system }));
@@ -107,12 +145,7 @@ pub fn ask(s: &Settings, system: Option<&str>, user: &str) -> Result<String, Str
     if !model.is_empty() {
         body["model"] = Value::from(model);
     }
-    let value = post(
-        &agent(120),
-        &url,
-        &format!("Bearer {}", s.api_key.trim()),
-        &body,
-    )?;
+    let value = post(&agent(120), &url, s.bearer().as_deref(), &body)?;
     value["choices"][0]["message"]["content"]
         .as_str()
         .map(str::to_owned)
@@ -136,7 +169,7 @@ pub fn parse_json(text: &str) -> Option<Value> {
 
 /// Translates every line; returns one entry per line (`None` where the service gave nothing).
 pub fn translate(lines: &[String], s: &Settings) -> Result<Vec<Option<String>>, String> {
-    if s.api_key.trim().is_empty() {
+    if s.missing_key() {
         return Err(format!("Falta la clave de {}.", s.service.name()));
     }
     if lines.is_empty() {
@@ -145,7 +178,7 @@ pub fn translate(lines: &[String], s: &Settings) -> Result<Vec<Option<String>>, 
     let agent = agent(90);
     let translated = match s.service {
         Service::DeepL => deepl(&agent, lines, s)?,
-        Service::OpenRouter | Service::Mistral => chat(&agent, lines, s)?,
+        Service::OpenRouter | Service::Mistral | Service::Kilo => chat(&agent, lines, s)?,
     };
     Ok((0..lines.len())
         .map(|i| {
@@ -157,17 +190,17 @@ pub fn translate(lines: &[String], s: &Settings) -> Result<Vec<Option<String>>, 
         .collect())
 }
 
-fn post(agent: &ureq::Agent, url: &str, auth: &str, body: &Value) -> Result<Value, String> {
+fn post(agent: &ureq::Agent, url: &str, auth: Option<&str>, body: &Value) -> Result<Value, String> {
     let mut last = String::new();
     for attempt in 0..3 {
         if attempt > 0 {
             std::thread::sleep(Duration::from_secs(attempt));
         }
-        let response = agent
-            .post(url)
-            .header("Authorization", auth)
-            .header("Content-Type", "application/json")
-            .send(body.to_string());
+        let mut request = agent.post(url).header("Content-Type", "application/json");
+        if let Some(auth) = auth {
+            request = request.header("Authorization", auth);
+        }
+        let response = request.send(body.to_string());
         let mut response = match response {
             Ok(r) => r,
             Err(e) => {
@@ -189,7 +222,10 @@ fn post(agent: &ureq::Agent, url: &str, auth: &str, body: &Value) -> Result<Valu
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("HTTP {status}"));
             return Err(match status {
-                401 | 403 => format!("La clave no fue aceptada: {message}"),
+                401 | 403 if auth.is_some() => format!("La clave no fue aceptada: {message}"),
+                429 if auth.is_none() => {
+                    "El servicio gratuito está ocupado. Prueba en un momento.".into()
+                }
                 _ => format!("No se pudo traducir: {message}"),
             });
         }
@@ -214,7 +250,7 @@ fn deepl(agent: &ureq::Agent, lines: &[String], s: &Settings) -> Result<Vec<Stri
         "https://api.deepl.com/v2/translate"
     };
     let body = json!({ "text": lines, "target_lang": lang, "preserve_formatting": true });
-    let value = post(agent, url, &format!("DeepL-Auth-Key {key}"), &body)?;
+    let value = post(agent, url, Some(&format!("DeepL-Auth-Key {key}")), &body)?;
     Ok(value["translations"]
         .as_array()
         .map(|t| {
@@ -261,39 +297,45 @@ fn chat(agent: &ureq::Agent, lines: &[String], s: &Settings) -> Result<Vec<Strin
         "You are a precise lyrics translation assistant. Your output must ALWAYS be a valid JSON array of strings.\n\n\
 CRITICAL RULES:\n1. Output ONLY a JSON array: [\"line1\", \"line2\", \"line3\"]\n2. NO explanations, NO questions, NO additional text\n\
 3. Each input line maps to exactly one output line\n4. Preserve empty lines as empty strings \"\"\n\
-5. Return EXACTLY {count} items in the array\n6. If uncertain, provide best approximation but maintain line count"
+5. Return EXACTLY {count} items in the array\n6. If uncertain, provide best approximation but maintain line count\n\
+7. Every line must end up in {language}, also when the original language is very similar to it"
     );
     let user = format!(
         "Translate the following {count} lines to {language}.\n\nIMPORTANT:\n- Provide natural, accurate translation\n\
 - Maintain poetic flow and meaning\n- Keep punctuation appropriate for target language\n- Preserve line-by-line structure exactly\n\
 - For song lyrics, prioritize singability\n\nInput ({count} lines):\n{text}\n\nOutput MUST be a JSON array with EXACTLY {count} strings."
     );
-    let model = if s.model.trim().is_empty() {
-        s.service.default_model()
-    } else {
-        s.model.trim()
-    };
-    let url = match s.service {
-        Service::Mistral => "https://api.mistral.ai/v1/chat/completions".to_string(),
-        _ if s.base_url.trim().is_empty() => DEFAULT_OPENROUTER_URL.to_string(),
-        _ => s.base_url.trim().to_string(),
-    };
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("La dirección del servicio no es válida.".into());
-    }
+    let url = s.chat_url()?;
     let mut body = json!({
         "messages": [ { "role": "system", "content": system }, { "role": "user", "content": user } ],
-        "max_tokens": count * 100,
+        // Kilo's free models think before answering, and that counts too.
+        "max_tokens": count * 100 + if s.service == Service::Kilo { 4000 } else { 0 },
         "temperature": 0.3,
     });
-    if !model.is_empty() {
-        body["model"] = Value::from(model);
+    let mut send = |agent: &ureq::Agent, model: &str| {
+        if !model.is_empty() {
+            body["model"] = Value::from(model);
+        }
+        let value = post(agent, &url, s.bearer().as_deref(), &body)?;
+        let content = value["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or_default();
+        parse_array(content)
+            .ok_or_else(|| "El servicio no devolvió una traducción válida.".to_string())
+    };
+    let chosen = s.model.trim();
+    if !chosen.is_empty() {
+        return send(agent, chosen);
     }
-    let value = post(agent, &url, &format!("Bearer {}", s.api_key.trim()), &body)?;
-    let content = value["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default();
-    parse_array(content).ok_or_else(|| "El servicio no devolvió una traducción válida.".into())
+    if s.service == Service::Kilo {
+        // Kilo's automatic model thinks for half a minute; this one answers in a second or two.
+        match send(&self::agent(12), KILO_FAST_MODEL) {
+            Ok(lines) if lines.len() == count => return Ok(lines),
+            Ok(lines) => log::info!("{KILO_FAST_MODEL}: {} of {count} lines", lines.len()),
+            Err(e) => log::info!("{KILO_FAST_MODEL}: {e}"),
+        }
+    }
+    send(agent, s.service.default_model())
 }
 
 /// The JSON array in a model's answer, even inside ```json fences or with text around it.

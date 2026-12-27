@@ -118,6 +118,9 @@ export component LyricsPanel inherits Rectangle {
     in property <bool> translate-on;
     in property <bool> romanize-on;
     in property <bool> can-romanize;
+    // How much the lyrics are moved for this song, for example "+0,5 s" ("" = not moved).
+    in property <string> offset;
+    callback move-lines(int);
     callback seek-to(int);
     callback pick-provider(int);
     callback toggle-translate;
@@ -232,6 +235,33 @@ export component LyricsPanel inherits Rectangle {
                     busy: root.translating;
                     clicked => { root.toggle-translate(); }
                 }
+            }
+        }
+        // Lines that come early or late can be moved, half a second at a time.
+        if root.synced && !root.loading && root.lines.length > 0: HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            padding-top: 8px;
+            Text {
+                text: "SINCRONÍA";
+                color: Theme.text-muted;
+                font-size: 11px;
+                font-family: "Consolas";
+                letter-spacing: 1px;
+                vertical-alignment: center;
+            }
+            ToolChip {
+                label: "Atrasar 0,5 s";
+                clicked => { root.move-lines(-500); }
+            }
+            ToolChip {
+                label: "Adelantar 0,5 s";
+                clicked => { root.move-lines(500); }
+            }
+            if root.offset != "": ToolChip {
+                label: root.offset + " · Restablecer";
+                selected: true;
+                clicked => { root.move-lines(0); }
             }
         }
         if root.error != "": Text {

@@ -43,7 +43,7 @@ impl RepeatMode {
 /// Lyrics translation service chosen in Ajustes (the user's own API key).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TranslationSettings {
-    /// OPENROUTER, DEEPL or MISTRAL.
+    /// OPENROUTER, DEEPL, MISTRAL or KILO (free, no key).
     pub provider: String,
     /// Target language code, for example "es" or "pt-BR".
     pub language: String,
@@ -92,6 +92,10 @@ pub enum Flag {
     /// Pause when the headphones go away, and go on when the same ones come back.
     PauseOnHeadphonesDisconnect,
     ResumeOnHeadphonesReconnect,
+    /// The PC doesn't go to sleep while music plays.
+    KeepAwake,
+    /// Skipped songs fade out instead of being cut.
+    SmoothSkip,
 }
 
 impl Flag {
@@ -118,6 +122,8 @@ impl Flag {
             Flag::FlowHideRecent => "flowHideRecent",
             Flag::PauseOnHeadphonesDisconnect => "pauseOnHeadphonesDisconnect",
             Flag::ResumeOnHeadphonesReconnect => "resumeOnHeadphonesReconnect",
+            Flag::KeepAwake => "keepAwake",
+            Flag::SmoothSkip => "smoothSkip",
         }
     }
 
@@ -198,17 +204,24 @@ impl Preferences {
         )
     }
 
-    /// "Pausar historial" in settings.
-    /// "HIGH" (best AAC, ~128 kbps) or "LOW" (~48 kbps), like Kotlin `audioQuality`.
-    pub fn low_audio_quality(&self) -> bool {
-        self.str_or("audioQuality", "HIGH") == "LOW"
+    /// "LOW", "MEDIUM", "HIGH" or "MAX". The Kotlin app only knows LOW and HIGH, and reads the
+    /// others as HIGH.
+    pub fn audio_quality(&self) -> String {
+        self.str_or("audioQuality", "HIGH")
     }
 
-    pub fn set_low_audio_quality(&mut self, low: bool) {
-        self.values.insert(
-            "audioQuality".into(),
-            Value::from(if low { "LOW" } else { "HIGH" }),
-        );
+    pub fn set_audio_quality(&mut self, quality: &str) {
+        self.values
+            .insert("audioQuality".into(), Value::from(quality));
+    }
+
+    /// Id of the chosen audio device ("" = the one Windows uses).
+    pub fn audio_output(&self) -> String {
+        self.str_or("audioOutput", "")
+    }
+
+    pub fn set_audio_output(&mut self, id: &str) {
+        self.values.insert("audioOutput".into(), Value::from(id));
     }
 
     /// Language and country of YouTube Music content ("" = same as Windows).
@@ -236,6 +249,7 @@ impl Preferences {
             .insert("skippedUpdateVersion".into(), Value::from(version));
     }
 
+    /// "Pausar historial" in settings.
     pub fn pause_history(&self) -> bool {
         self.bool_or("pauseHistory", false)
     }
@@ -320,8 +334,14 @@ impl Preferences {
         } else {
             stored
         };
+        // Without a key only the free service works; it is what a new user gets.
+        let default = if api_key.is_empty() {
+            "KILO"
+        } else {
+            "OPENROUTER"
+        };
         TranslationSettings {
-            provider: self.str_or("translationProvider", "OPENROUTER"),
+            provider: self.str_or("translationProvider", default),
             language: self.str_or("translationLanguage", "es"),
             model: self.str_or("translationModel", ""),
             base_url: self.str_or("translationBaseUrl", ""),

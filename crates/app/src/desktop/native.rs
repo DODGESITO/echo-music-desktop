@@ -39,6 +39,21 @@ pub fn create_popup<T>(make: impl FnOnce() -> T) -> T {
     made
 }
 
+/// Keeps the PC from going to sleep (the screen may still turn off). Call it from one thread
+/// only: Windows remembers it per thread.
+pub fn keep_awake(on: bool) {
+    use windows_sys::Win32::System::Power::{
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+    };
+    let flags = if on {
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    // SAFETY: plain call with documented flags.
+    unsafe { SetThreadExecutionState(flags) };
+}
+
 /// Slint's window hook: popups are not activated when they appear and have no taskbar button.
 pub fn adjust_attributes(
     attributes: slint::winit_030::winit::window::WindowAttributes,

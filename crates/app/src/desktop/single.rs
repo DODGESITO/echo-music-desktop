@@ -24,6 +24,10 @@ fn port() -> u16 {
 /// True when this is the only copy. Otherwise the running one was told to show itself (when
 /// `show`) and this one should quit. `on_show` runs on a worker thread.
 pub fn acquire(show: bool, on_show: impl Fn() + Send + 'static) -> bool {
+    // Snapshot runs (a test hook) quit by themselves and may go side by side.
+    if std::env::var_os("ECHO_MUSIC_SNAPSHOT").is_some() {
+        return true;
+    }
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port()));
     let listener = match TcpListener::bind(address) {
         Ok(listener) => listener,

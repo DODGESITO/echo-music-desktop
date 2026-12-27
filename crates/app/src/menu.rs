@@ -548,6 +548,7 @@ pub fn now_action(app: &mut App, ui: &AppWindow, action: &str, x: f32, y: f32) {
     }
     match action {
         "sleep" => return crate::sound::open_sleep_menu(app, ui, x, y),
+        "best-part" => return crate::jump_to_best_part(app, ui),
         "save-queue" => {
             // Kotlin's "Guardar cola en una playlist": the playlist window with the whole queue.
             let songs = app.queue.songs().to_vec();

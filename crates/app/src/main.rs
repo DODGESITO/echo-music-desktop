@@ -94,6 +94,13 @@ struct App {
     /// Loudness YouTube reported for the song playing (for normalization).
     loudness: Option<f64>,
     sleep: Option<sound::Sleep>,
+    /// Audio devices found when Ajustes was opened.
+    outputs: Vec<audio::OutputDevice>,
+    /// Windows was told not to sleep because music is playing.
+    #[cfg(windows)]
+    awake: bool,
+    /// Song whose best part is being looked for.
+    best_part: Option<String>,
     sponsor: sponsor::Sponsor,
     /// `None` if the file could not be read (then nothing is written over it).
     downloads: Option<store::Downloads>,
@@ -131,6 +138,9 @@ struct App {
     resume: Option<Duration>,
     ended_token: Option<u64>,
     error_token: Option<u64>,
+    /// Where the current song was started, and whether its address was already asked for again.
+    started_at: Option<Duration>,
+    reloaded: bool,
     /// Unplayable songs skipped since the last one that played.
     skipped: u32,
 
@@ -286,6 +296,10 @@ fn main() {
             equalizer: store::EqualizerSettings::default(),
             loudness: None,
             sleep: None,
+            outputs: Vec::new(),
+            #[cfg(windows)]
+            awake: false,
+            best_part: None,
             sponsor: sponsor::Sponsor::default(),
             downloads,
             local,
@@ -310,6 +324,8 @@ fn main() {
             resume: None,
             ended_token: None,
             error_token: None,
+            started_at: None,
+            reloaded: false,
             skipped: 0,
             lists: HashMap::new(),
             card_songs: HashMap::new(),
@@ -412,7 +428,7 @@ fn main() {
         }
     }
     // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
-    // flow:play+like, page:settings, page:library/N, dialog:eq|echofind|wrapped|ai|spotify|login|newlist|together) opens that page on start.
+    // flow:play+like, player:toggle+best-part, page:settings, page:library/N, dialog:eq|echofind|wrapped|ai|spotify|login|newlist|together) opens that page on start.
     if let Ok(spec) = std::env::var("ECHO_MUSIC_OPEN") {
         with_app(|app, ui| open_spec(app, ui, &spec));
     }
@@ -649,6 +665,12 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     ui.on_flow_step(|delta| {
         with_app(|app, ui| flow::step(app, ui, delta));
+    });
+    ui.on_output_picked(|index| {
+        with_app(|app, ui| settings_view::output_picked(app, ui, index));
+    });
+    ui.on_lyric_move(|ms| {
+        with_app(|app, ui| lyrics_view::move_lines(app, ui, ms));
     });
     ui.on_flow_action(|action| {
         with_app(|app, ui| flow::action(app, ui, &action));
@@ -1081,6 +1103,12 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
             press_flow_buttons(ui, id);
             View::Page(Page::Flow)
         }
+        // Plays the current song in the expanded player and presses its buttons one by one.
+        "player" => {
+            press_player_buttons(ui, id);
+            desktop::after(ui, |ui| ui.invoke_open_np_tab(0));
+            return;
+        }
         "page" => {
             if let Some(tab) = id.strip_prefix("library") {
                 ui.set_library_tab(tab.trim_start_matches('/').parse().unwrap_or(0));
@@ -1128,6 +1156,50 @@ fn press_flow_buttons(ui: &AppWindow, names: &str) {
                 "previous" => ui.invoke_flow_step(-1),
                 name => ui.invoke_flow_action(name.into()),
             }
+        }
+    });
+    // Leaked on purpose: lives for the whole run.
+    std::mem::forget(timer);
+}
+
+/// Test hook ("player:lyrics+toggle+best-part+move=500+output=1"): one button every 3 seconds.
+fn press_player_buttons(ui: &AppWindow, names: &str) {
+    let mut names: std::collections::VecDeque<String> =
+        names.split('+').map(str::to_string).collect();
+    let weak = ui.as_weak();
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_secs(3), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let engine = with_app(|app, _| app.engine.status());
+        eprintln!(
+            "player test: \"{}\" {} {:?} format={} line={} offset={} translated={} toast={}",
+            ui.get_now().title,
+            ui.get_position_text(),
+            engine.map(|s| (s.state, s.error)),
+            ui.get_format_text(),
+            ui.get_lyric_current(),
+            ui.get_lyric_offset(),
+            ui.get_lyric_translate_on(),
+            ui.get_toast(),
+        );
+        if ui.get_loading() {
+            return;
+        }
+        let Some(name) = names.pop_front() else {
+            return;
+        };
+        eprintln!("player test: press {name}");
+        let (name, value) = name.split_once('=').unwrap_or((name.as_str(), ""));
+        let value: i32 = value.parse().unwrap_or(0);
+        match name {
+            "toggle" => ui.invoke_toggle_play(),
+            "next" => ui.invoke_next(),
+            "lyrics" => ui.invoke_open_np_tab(1),
+            "translate" => ui.invoke_lyric_toggle_translate(),
+            "move" => ui.invoke_lyric_move(value),
+            "output" => ui.invoke_output_picked(value),
+            "seek" => ui.invoke_seek(value as f32 / 100.0),
+            name => ui.invoke_now_action(name.into(), 0.0, 0.0),
         }
     });
     // Leaked on purpose: lives for the whole run.
@@ -1620,12 +1692,26 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
     maybe_extend_radio(app);
 
     sponsor::load(app, &song.video_id);
+    app.started_at = resume;
+    app.reloaded = false;
+    load_song(app, ui, song, resume);
+}
+
+/// Looks for the sound of `song` and plays it from `resume`.
+fn load_song(app: &mut App, ui: &AppWindow, song: Song, resume: Option<Duration>) {
+    ui.set_format_text(SharedString::new());
     let token = app.engine.prepare(song.duration);
     if let Some(path) = offline::file_for(app, &song.video_id) {
         app.loudness = None;
         let (normalize, preset) = sound::gain_settings(app);
         app.engine
             .set_gain(sound::gain_for(None, normalize, &preset));
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let kind = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_uppercase())
+            .unwrap_or_default();
+        ui.set_format_text(format_label(&kind, size, song.duration).into());
         app.engine.load_file(token, &path, song.duration, resume);
         return;
     }
@@ -1638,9 +1724,9 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
     }
     let (yt, engine) = (app.yt.clone(), app.engine.clone());
     let (normalize, loudness_preset) = sound::gain_settings(app);
-    let low_quality = app.prefs.low_audio_quality();
+    let quality = settings_view::audio_quality(app);
     thread::spawn(move || {
-        let result = yt.resolve_audio(&song.video_id, low_quality, |_, wait| {
+        let result = yt.resolve_audio(&song.video_id, quality, |_, wait| {
             later(move |_, ui| {
                 show_toast(
                     ui,
@@ -1657,7 +1743,17 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
                 let loudness = stream.loudness_db;
                 if engine.current_token() == token {
                     engine.set_gain(sound::gain_for(loudness, normalize, &loudness_preset));
-                    later(move |app, _| app.loudness = loudness);
+                    let label = format_label(
+                        stream.codec,
+                        stream.content_length,
+                        stream.duration.or(song.duration),
+                    );
+                    later(move |app, ui| {
+                        if app.engine.current_token() == token {
+                            app.loudness = loudness;
+                            ui.set_format_text(label.into());
+                        }
+                    });
                 }
                 engine.load(
                     token,
@@ -1685,6 +1781,72 @@ fn start_current(app: &mut App, ui: &AppWindow, resume: Option<Duration>) {
                 engine.fail(token, message);
             }
         }
+    });
+}
+
+/// "OPUS · 144 kbps": what is playing and its real average bitrate (when it can be told).
+fn format_label(codec: &str, bytes: u64, duration: Option<Duration>) -> String {
+    let codec = codec.to_uppercase();
+    match duration.map(|d| d.as_secs_f64()).filter(|s| *s >= 1.0) {
+        Some(seconds) if bytes > 0 => {
+            format!(
+                "{codec} · {:.0} kbps",
+                bytes as f64 * 8.0 / 1000.0 / seconds
+            )
+        }
+        _ => codec,
+    }
+}
+
+/// "Mejor parte": jumps to the most replayed moment of the song, or to its first chorus.
+fn jump_to_best_part(app: &mut App, ui: &AppWindow) {
+    let Some(song) = app.queue.current().cloned() else {
+        return;
+    };
+    if app.best_part.is_some() || app.resume.is_some() {
+        if app.resume.is_some() {
+            show_toast(ui, "Reproduce la canción primero.".into());
+        }
+        return;
+    }
+    app.best_part = Some(song.video_id.clone());
+    ui.set_best_part_loading(true);
+    let (yt, lyrics) = (app.yt.clone(), app.lyrics_client.clone());
+    let duration = app.engine.status().duration.or(song.duration);
+    thread::spawn(move || {
+        let heat = if store::is_local(&song.video_id) {
+            None
+        } else {
+            yt.heatmap(&song.video_id).unwrap_or_else(|e| {
+                log::info!("{}: heatmap: {e}", song.video_id);
+                None
+            })
+        };
+        let lines = lyrics_view::synced_lines(&lyrics, &song);
+        let found = ytmusic::BestPart::find(heat.as_ref(), &lines, duration);
+        later(move |app, ui| {
+            app.best_part = None;
+            ui.set_best_part_loading(false);
+            if app.queue.current().map(|s| &s.video_id) != Some(&song.video_id) {
+                return;
+            }
+            let Some(found) = found else {
+                show_toast(
+                    ui,
+                    "No hay datos para saber la mejor parte de esta canción.".into(),
+                );
+                return;
+            };
+            app.engine.seek(found.start());
+            show_toast(
+                ui,
+                match found {
+                    ytmusic::BestPart::Replayed(_) => "La parte más repetida en YouTube",
+                    ytmusic::BestPart::Chorus(_) => "El primer coro, según la letra",
+                }
+                .into(),
+            );
+        });
     });
 }
 
@@ -1958,6 +2120,14 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
     together_view::tick(app, &status);
     video_view::tick(app, &status);
     desktop::sync(app, ui);
+    #[cfg(windows)]
+    {
+        let awake = playing && app.prefs.flag(Flag::KeepAwake);
+        if awake != app.awake {
+            app.awake = awake;
+            desktop::native::keep_awake(awake);
+        }
+    }
     sound::tick(app, ui);
     // A restored song shows its saved spot until it is played.
     if app.resume.is_some() {
@@ -1987,6 +2157,17 @@ fn poll_status(app: &mut App, ui: &AppWindow) {
         && app.error_token != Some(token)
     {
         app.error_token = Some(token);
+        // Now and then YouTube refuses an address it just gave: a new one works.
+        if error.contains("HTTP 403")
+            && !app.reloaded
+            && let Some(song) = app.queue.current().cloned()
+        {
+            app.reloaded = true;
+            let position = Some(status.position).filter(|p| !p.is_zero());
+            let resume = position.or(app.started_at);
+            load_song(app, ui, song, resume);
+            return;
+        }
         show_toast(ui, error);
         if app.prefs.flag(Flag::AutoSkipOnError) {
             skip_unplayable(app, ui, token);

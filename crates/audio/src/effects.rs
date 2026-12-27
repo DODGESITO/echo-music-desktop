@@ -23,6 +23,8 @@ pub const MIN_SPEED: f32 = 0.5;
 pub const MAX_SPEED: f32 = 2.0;
 /// How long the start of a song takes to reach full volume when fading is on.
 const FADE_IN: Duration = Duration::from_millis(800);
+/// How long a song takes to go silent when the user skips it ("Transición suave al saltar").
+pub(crate) const SKIP_FADE: Duration = Duration::from_millis(350);
 
 /// Sound settings, changed from any thread and heard right away.
 pub struct Effects {
@@ -36,6 +38,12 @@ pub struct Effects {
     duration_ms: AtomicU64,
     /// Where the song is, in song time (not wall time: at 2x it moves twice as fast).
     position_ms: AtomicU64,
+    /// Skipped songs fade out instead of being cut.
+    smooth_skip: AtomicBool,
+    /// Songs opened so far; each one gets the next number.
+    opened: AtomicU64,
+    /// Songs up to this number were skipped: they fade out and end.
+    left: AtomicU64,
 }
 
 impl Default for Effects {
@@ -48,6 +56,9 @@ impl Default for Effects {
             fade_ms: AtomicU32::new(0),
             duration_ms: AtomicU64::new(0),
             position_ms: AtomicU64::new(0),
+            smooth_skip: AtomicBool::new(false),
+            opened: AtomicU64::new(0),
+            left: AtomicU64::new(0),
         }
     }
 }
@@ -77,6 +88,21 @@ impl Effects {
     pub fn set_fade(&self, seconds: u32) {
         self.fade_ms
             .store(seconds.min(15) * 1000, Ordering::Relaxed);
+    }
+
+    /// Skipping a song fades it out quickly instead of cutting it.
+    pub fn set_smooth_skip(&self, on: bool) {
+        self.smooth_skip.store(on, Ordering::Relaxed);
+    }
+
+    pub(crate) fn smooth_skip(&self) -> bool {
+        self.smooth_skip.load(Ordering::Relaxed)
+    }
+
+    /// Makes every song opened so far fade out and end.
+    pub(crate) fn leave(&self) {
+        self.left
+            .store(self.opened.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 
     pub(crate) fn set_duration(&self, duration: Option<Duration>) {
@@ -415,6 +441,10 @@ pub struct Fx<S: Source> {
     countdown: usize,
     speed: f32,
     fade: f32,
+    /// This song's number (see [`Effects::leave`]).
+    id: u64,
+    /// Samples left of the fade after being skipped.
+    leaving: Option<usize>,
 }
 
 impl<S: Source> Fx<S> {
@@ -423,6 +453,7 @@ impl<S: Source> Fx<S> {
         let sample_rate = inner.sample_rate().get();
         let frame = (start.as_secs_f64() * sample_rate as f64) as usize;
         effects.set_position(start);
+        let id = effects.opened.fetch_add(1, Ordering::Relaxed) + 1;
         Fx {
             inner,
             equalizer: Equalizer::new(channels),
@@ -437,7 +468,14 @@ impl<S: Source> Fx<S> {
             countdown: 0,
             speed: 1.0,
             fade: 1.0,
+            id,
+            leaving: None,
         }
+    }
+
+    /// Samples in the fade of a skipped song.
+    fn skip_samples(&self) -> usize {
+        self.sample_rate as usize * SKIP_FADE.as_millis() as usize / 1000 * self.channels
     }
 
     fn song_position(&self) -> Duration {
@@ -447,6 +485,13 @@ impl<S: Source> Fx<S> {
     /// Reads the settings about every 10 ms of sound.
     fn refresh(&mut self) {
         self.countdown = (self.sample_rate as usize / 100).max(1) * self.channels;
+        if self.id <= self.effects.left.load(Ordering::Relaxed) {
+            // Skipped: the position and length already belong to the next song.
+            if self.leaving.is_none() {
+                self.leaving = Some(self.skip_samples());
+            }
+            return;
+        }
         self.equalizer
             .update(&self.effects, self.sample_rate as f32);
         let position = self.song_position();
@@ -494,10 +539,18 @@ impl<S: Source> Iterator for Fx<S> {
             self.refresh();
         }
         self.countdown = self.countdown.saturating_sub(1);
+        let leaving = match &mut self.leaving {
+            None => 1.0,
+            Some(0) => return None,
+            Some(left) => {
+                *left -= 1;
+                *left as f32 / self.skip_samples() as f32
+            }
+        };
         let sample = self.next_raw()?;
         let channel = self.out_channel;
         self.out_channel = (channel + 1) % self.channels;
-        let sample = self.equalizer.process(channel, sample) * self.fade;
+        let sample = self.equalizer.process(channel, sample) * self.fade * leaving;
         Some(sample.clamp(-1.0, 1.0))
     }
 }
@@ -623,5 +676,22 @@ mod tests {
         assert!(peak(0.0, 0.1) < 0.1);
         assert!(peak(1.5, 2.5) > 0.45);
         assert!(peak(3.9, 4.0) < 0.1);
+    }
+
+    #[test]
+    fn a_skipped_song_fades_out_and_ends() {
+        let effects = Arc::new(Effects::default());
+        let mut song = Fx::new(sine(440.0, 4.0, 2), effects.clone(), Duration::ZERO);
+        let before = song.by_ref().take(RATE as usize).count();
+        assert_eq!(before, RATE as usize);
+        effects.leave();
+        // The next song is not affected.
+        let next = Fx::new(sine(440.0, 1.0, 2), effects.clone(), Duration::ZERO);
+        let rest: Vec<f32> = song.collect();
+        let seconds = rest.len() as f32 / 2.0 / RATE as f32;
+        assert!((0.34..0.38).contains(&seconds), "faded for {seconds} s");
+        let end = &rest[rest.len() - 200..];
+        assert!(end.iter().all(|s| s.abs() < 0.01));
+        assert_eq!(next.count(), RATE as usize * 2);
     }
 }

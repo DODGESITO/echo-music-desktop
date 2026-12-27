@@ -10,5 +10,11 @@ ureq.workspace = true
 log.workspace = true
 rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3", "symphonia-flac", "symphonia-ogg", "symphonia-vorbis", "symphonia-wav", "symphonia-pcm", "symphonia-aiff", "symphonia-alac"] }
 
+cpal = "0.18"
+# Opus in WebM (YouTube's ~160 kbps audio): symphonia reads the file, opus-pure decodes it.
+symphonia-core = "0.5"
+symphonia-format-mkv = "0.5"
+opus-pure = "0.2"
+
 [dev-dependencies]
 ytmusic.workspace = true

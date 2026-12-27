@@ -12,6 +12,8 @@ component PlayerAction inherits Rectangle {
     in property <string> icon;
     in property <string> label;
     in property <bool> active;
+    // Only the icon, when there is no room for the text.
+    in property <bool> compact;
     callback clicked(length, length);
     height: 34px;
     width: row.preferred-width;
@@ -32,7 +34,7 @@ component PlayerAction inherits Rectangle {
             alignment: center;
             Icon { d: root.icon; size: 16px; tint: root.active ? Theme.accent : Theme.text-secondary; }
         }
-        Text {
+        if !root.compact: Text {
             text: root.label;
             color: root.active ? Theme.accent : Theme.text;
             font-size: 12px;
@@ -178,6 +180,11 @@ export component NowPlayingView inherits Rectangle {
     in property <bool> lyric-translate-on;
     in property <bool> lyric-can-romanize;
     in property <bool> lyric-romanize-on;
+    in property <string> lyric-offset;
+    callback lyric-move(int);
+    // What is playing, for example "OPUS · 144 kbps".
+    in property <string> format-text;
+    in property <bool> best-part-loading;
     in property <[CommentItem]> comment-items;
     in property <string> comment-status;
     in property <bool> comment-more;
@@ -254,6 +261,8 @@ export component NowPlayingView inherits Rectangle {
             // Kotlin's weights: 1.2 for this side, 1 for the panel.
             left := Rectangle {
                 width: (root.width - 48px - 40px) * 1.2 / 2.2;
+                // The five actions with their text don't fit.
+                property <bool> narrow: self.width < (root.sleep-text != "" ? 660px : 570px);
                 property <length> cover-size: max(140px, min(340px, self.height - 385px));
                 property <length> video-width: min(self.width, 600px, max(140px, self.height - 385px) * 16 / 9);
                 if !root.has-song: Text {
@@ -409,6 +418,13 @@ export component NowPlayingView inherits Rectangle {
                                     font-family: "Consolas";
                                     horizontal-stretch: 1;
                                 }
+                                if root.format-text != "": Text {
+                                    text: root.format-text;
+                                    color: Theme.text-muted;
+                                    font-size: 11px;
+                                    font-family: "Consolas";
+                                }
+                                Rectangle { horizontal-stretch: 1; }
                                 Text {
                                     text: root.duration-text;
                                     color: Theme.text-muted;
@@ -500,17 +516,26 @@ export component NowPlayingView inherits Rectangle {
                         PlayerAction {
                             icon: Icons.playlist-add;
                             label: "Agregar a playlist";
+                            compact: left.narrow;
                             clicked(x, y) => { root.action("playlist", x, y); }
                         }
                         PlayerAction {
                             icon: Icons.download;
                             label: "Descargar";
+                            compact: left.narrow;
                             clicked(x, y) => { root.action("download", x, y); }
                         }
                         PlayerAction {
                             icon: Icons.radio;
                             label: "Radio";
+                            compact: left.narrow;
                             clicked(x, y) => { root.action("radio", x, y); }
+                        }
+                        PlayerAction {
+                            icon: Icons.fire;
+                            label: "Mejor parte";
+                            active: root.best-part-loading;
+                            clicked(x, y) => { root.action("best-part", x, y); }
                         }
                         if root.sleep-text != "": PlayerAction {
                             icon: Icons.timer;
@@ -618,6 +643,8 @@ export component NowPlayingView inherits Rectangle {
                         translate-on: root.lyric-translate-on;
                         can-romanize: root.lyric-can-romanize;
                         romanize-on: root.lyric-romanize-on;
+                        offset: root.lyric-offset;
+                        move-lines(ms) => { root.lyric-move(ms); }
                         seek-to(ms) => { root.lyric-seek(ms); }
                         pick-provider(i) => { root.lyric-pick-provider(i); }
                         toggle-translate => { root.lyric-toggle-translate(); }

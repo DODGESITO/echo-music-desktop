@@ -17,7 +17,7 @@ fn main() {
         .next()
         .expect("a result");
     let stream = yt
-        .resolve_audio(&song.video_id, false, |_, _| {})
+        .resolve_audio(&song.video_id, Default::default(), |_, _| {})
         .expect("stream");
     let engine = AudioEngine::new(agent).expect("audio");
     engine.set_volume(0.0);

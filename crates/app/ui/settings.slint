@@ -538,7 +538,14 @@ export component SettingsPage inherits ScrollView {
     in-out property <bool> pb-automix;
     in-out property <bool> pb-glow;
     in-out property <bool> pb-skip-errors;
-    in-out property <bool> pb-low-quality;
+    // 0 low, 1 medium, 2 high, 3 max.
+    in-out property <int> pb-quality;
+    in-out property <bool> pb-keep-awake;
+    in-out property <bool> pb-smooth-skip;
+    // Audio devices: the first one is "the one Windows uses".
+    in property <[string]> pb-outputs;
+    in-out property <int> pb-output;
+    callback output-picked(int);
     in-out property <bool> flow-autoplay;
     in-out property <bool> flow-auto-next;
     in-out property <bool> flow-lyrics;
@@ -633,7 +640,7 @@ export component SettingsPage inherits ScrollView {
         : root.tr-language == "de" ? 4 : root.tr-language == "it" ? 5 : root.tr-language == "ja" ? 6 : root.tr-language == "ko" ? 7
         : root.tr-language == "zh" ? 8 : root.tr-language == "ru" ? 9 : root.tr-language == "hi" ? 10 : 0;
     property <string> tr-provider: root.tr-services.length > root.tr-service ? root.tr-services[root.tr-service] : "";
-    property <string> tr-default-model: root.tr-service == 2 ? "mistral-small-latest" : "openrouter/free";
+    property <string> tr-default-model: root.tr-service == 3 ? "automático" : root.tr-service == 2 ? "mistral-small-latest" : "openrouter/free";
 
     VerticalLayout {
         padding-left: 28px;
@@ -1160,34 +1167,49 @@ export component SettingsPage inherits ScrollView {
             Frame {
                 RowTexts {
                     title: "Calidad de audio";
-                    desc: "Alta: el mejor audio AAC disponible (~128 kbps). Baja: ahorra datos (~48 kbps). Se aplica desde la próxima canción.";
+                    desc: "Baja: Opus ~50 kbps. Media: Opus ~70 kbps. Alta: AAC ~128 kbps. Máxima: Opus ~160 kbps, lo mejor que da YouTube sin Premium. Se aplica desde la próxima canción.";
                 }
                 HorizontalLayout {
                     horizontal-stretch: 0;
                     spacing: 6px;
-                    VerticalLayout {
+                    for name[i] in ["Baja", "Media", "Alta", "Máxima"]: VerticalLayout {
                         alignment: center;
                         Choice {
-                            text: "Alta";
-                            selected: !root.pb-low-quality;
+                            text: name;
+                            selected: root.pb-quality == i;
                             clicked => {
-                                root.pb-low-quality = false;
-                                root.playback-options-changed();
-                            }
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Choice {
-                            text: "Baja";
-                            selected: root.pb-low-quality;
-                            clicked => {
-                                root.pb-low-quality = true;
+                                root.pb-quality = i;
                                 root.playback-options-changed();
                             }
                         }
                     }
                 }
+            }
+            Frame {
+                RowTexts {
+                    title: "Salida de audio";
+                    desc: "Por dónde suena la música. El cambio se aplica al momento, sin cortar la canción.";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Dropdown {
+                        labels: root.pb-outputs;
+                        index <=> root.pb-output;
+                        picked(i) => { root.output-picked(i); }
+                    }
+                }
+            }
+            ToggleRow {
+                title: "Transición suave al saltar";
+                desc: "Al pasar de canción, la que suena se apaga poco a poco en vez de cortarse.";
+                checked <=> root.pb-smooth-skip;
+                toggled => { root.playback-options-changed(); }
+            }
+            ToggleRow {
+                title: "No suspender el PC con música";
+                desc: "Windows no entra en suspensión mientras suena una canción. La pantalla sí se puede apagar.";
+                checked <=> root.pb-keep-awake;
+                toggled => { root.playback-options-changed(); }
             }
         }
         if root.tab == 1: Section {
@@ -1280,7 +1302,7 @@ export component SettingsPage inherits ScrollView {
                 toggled => { root.lyrics-options-changed(); }
             }
             Note {
-                text: "La traducción usa inteligencia artificial con tu propia clave, igual que la app del celular. OpenRouter tiene modelos gratuitos (openrouter.ai → Keys) y DeepL una cuenta gratuita (deepl.com → API).";
+                text: "La traducción usa inteligencia artificial. Kilo es gratis y no necesita clave: la letra se envía a kilo.ai solo cuando traduces. Los otros servicios usan tu propia clave: OpenRouter tiene modelos gratuitos (openrouter.ai → Keys) y DeepL una cuenta gratuita (deepl.com → API).";
             }
             Frame {
                 RowTexts {
@@ -1297,13 +1319,15 @@ export component SettingsPage inherits ScrollView {
                             selected: root.tr-service == i;
                             clicked => {
                                 root.tr-service = i;
+                                // A model name only exists in its own service.
+                                root.tr-model = "";
                                 root.save-translation(root.tr-service, root.tr-language, root.tr-model, "");
                             }
                         }
                     }
                 }
             }
-            SecretRow {
+            if root.tr-service != 3: SecretRow {
                 title: "Clave de " + root.tr-provider;
                 desc: "Se guarda cifrada con tu usuario de Windows.";
                 has-value: root.tr-has-key;
@@ -1344,7 +1368,7 @@ export component SettingsPage inherits ScrollView {
             }
             ToggleRow {
                 title: "Traducir automáticamente";
-                desc: "Traduce cada letra apenas se carga (usa tu clave en cada canción).";
+                desc: "Traduce cada letra apenas se carga (usa el servicio elegido en cada canción).";
                 checked <=> root.lyrics-auto-translate;
                 toggled => { root.lyrics-options-changed(); }
             }
@@ -1842,8 +1866,8 @@ export component SettingsPage inherits ScrollView {
             icon: Icons.speed;
             title: "MOTOR DE REPRODUCCIÓN";
             VerticalLayout {
-                InfoRow { label: "Motor de Audio"; value: "rodio + Symphonia (Nativo, Rust)"; }
-                InfoRow { label: "Resolución de Stream"; value: "VisionOS Direct AAC (128 kbps) + yt-dlp"; }
+                InfoRow { label: "Motor de Audio"; value: "rodio + Symphonia + Opus (Nativo, Rust)"; }
+                InfoRow { label: "Resolución de Stream"; value: "VisionOS Direct AAC / Opus (hasta 160 kbps) + yt-dlp"; }
                 InfoRow { label: "Proxy Local"; value: "Sin proxy: descarga directa con cabeceras y Range 206"; }
                 InfoRow {
                     label: "Sesión Activa";

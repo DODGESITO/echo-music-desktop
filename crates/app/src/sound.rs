@@ -52,6 +52,11 @@ pub fn init(app: &mut App, ui: &AppWindow) {
     let effects = app.engine.effects();
     effects.set_speed(app.prefs.playback_speed());
     effects.set_fade(app.prefs.crossfade_seconds());
+    effects.set_smooth_skip(app.prefs.flag(Flag::SmoothSkip));
+    let output = app.prefs.audio_output();
+    if !output.is_empty() {
+        app.engine.set_output(Some(output));
+    }
     apply_equalizer(app, ui);
     ui.set_au_normalize(app.prefs.normalize_audio());
     let preset = app.prefs.loudness_preset();

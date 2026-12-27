@@ -13,7 +13,7 @@ fn main() {
     let song = yt.search_songs(&query).expect("search").remove(0);
     println!("song: {} - {}", song.title, song.artists_text());
     let stream = yt
-        .resolve_audio(&song.video_id, false, |_, _| {})
+        .resolve_audio(&song.video_id, Default::default(), |_, _| {})
         .expect("stream");
     let mut request = agent.get(&stream.url).header("Range", "bytes=0-2500000");
     for (k, v) in &stream.headers {

@@ -70,7 +70,7 @@ pub fn start(app: &mut App, ui: &AppWindow, song: Song, done: Option<Done>) {
     thread::spawn(move || {
         let result = (|| -> Result<u64, String> {
             let stream = yt
-                .resolve_audio(&song.video_id, false, |_, _| {})
+                .resolve_audio(&song.video_id, Default::default(), |_, _| {})
                 .map_err(|e| e.to_string())?;
             if let Some(folder) = target.parent() {
                 std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;

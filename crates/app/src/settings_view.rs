@@ -4,9 +4,31 @@
 //! `PlaybackContentSettings` rows.
 
 use crate::{App, AppWindow, echofind_view, later, show_toast};
-use slint::ComponentHandle;
+use audio::OutputDevice;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::thread;
 use store::Flag;
+use ytmusic::AudioQuality;
+
+/// The "Calidad de audio" choices, in the order of their buttons.
+const QUALITIES: [(&str, AudioQuality); 4] = [
+    ("LOW", AudioQuality::Low),
+    ("MEDIUM", AudioQuality::Medium),
+    ("HIGH", AudioQuality::High),
+    ("MAX", AudioQuality::Max),
+];
+
+fn quality_index(app: &App) -> usize {
+    let saved = app.prefs.audio_quality();
+    QUALITIES
+        .iter()
+        .position(|(name, _)| *name == saved)
+        .unwrap_or(2)
+}
+
+pub fn audio_quality(app: &App) -> AudioQuality {
+    QUALITIES[quality_index(app)].1
+}
 
 /// Fills the rows (at start and when Ajustes opens).
 pub fn show(app: &mut App, ui: &AppWindow) {
@@ -14,7 +36,9 @@ pub fn show(app: &mut App, ui: &AppWindow) {
     ui.set_pb_automix(app.automix);
     ui.set_pb_glow(app.ambient_glow);
     ui.set_pb_skip_errors(p.flag(Flag::AutoSkipOnError));
-    ui.set_pb_low_quality(p.low_audio_quality());
+    ui.set_pb_quality(quality_index(app) as i32);
+    ui.set_pb_keep_awake(p.flag(Flag::KeepAwake));
+    ui.set_pb_smooth_skip(p.flag(Flag::SmoothSkip));
     ui.set_flow_autoplay(p.flag(Flag::FlowAutoplay));
     ui.set_flow_auto_next(p.flag(Flag::FlowAutoNext));
     ui.set_flow_lyrics(p.flag(Flag::FlowLyrics));
@@ -24,6 +48,48 @@ pub fn show(app: &mut App, ui: &AppWindow) {
     crate::spotify_view::show_account(app, ui);
     show_privacy(app, ui);
     show_storage(app, ui);
+    load_outputs();
+}
+
+/// Looks for the audio devices and fills "Salida de audio".
+fn load_outputs() {
+    thread::spawn(|| {
+        let devices = audio::outputs();
+        later(move |app, ui| {
+            app.outputs = devices;
+            show_outputs(app, ui);
+        });
+    });
+}
+
+fn show_outputs(app: &App, ui: &AppWindow) {
+    let chosen = app.prefs.audio_output();
+    let found = app.outputs.iter().position(|d| d.id == chosen);
+    let mut names: Vec<SharedString> = vec!["La de Windows".into()];
+    names.extend(app.outputs.iter().map(|d| d.name.as_str().into()));
+    let mut index = found.map_or(0, |i| i + 1);
+    if found.is_none() && !chosen.is_empty() {
+        // Kept for when it is plugged in again.
+        names.push("La elegida (no conectada)".into());
+        index = names.len() - 1;
+    }
+    ui.set_pb_outputs(ModelRc::new(VecModel::from(names)));
+    ui.set_pb_output(index as i32);
+}
+
+pub fn output_picked(app: &mut App, ui: &AppWindow, index: i32) {
+    let device: Option<OutputDevice> = match index {
+        0 => None,
+        i => match app.outputs.get(i as usize - 1) {
+            Some(device) => Some(device.clone()),
+            None => return,
+        },
+    };
+    let id = device.map(|d| d.id);
+    app.prefs.set_audio_output(id.as_deref().unwrap_or(""));
+    app.prefs_dirty = true;
+    app.engine.set_output(id);
+    show_outputs(app, ui);
 }
 
 fn show_privacy(app: &mut App, ui: &AppWindow) {
@@ -63,7 +129,13 @@ pub fn options_changed(app: &mut App, ui: &AppWindow) {
     app.ambient_glow = ui.get_pb_glow();
     let p = &mut app.prefs;
     p.set_flag(Flag::AutoSkipOnError, ui.get_pb_skip_errors());
-    p.set_low_audio_quality(ui.get_pb_low_quality());
+    let quality = ui.get_pb_quality().clamp(0, 3) as usize;
+    p.set_audio_quality(QUALITIES[quality].0);
+    p.set_flag(Flag::KeepAwake, ui.get_pb_keep_awake());
+    p.set_flag(Flag::SmoothSkip, ui.get_pb_smooth_skip());
+    app.engine
+        .effects()
+        .set_smooth_skip(ui.get_pb_smooth_skip());
     p.set_flag(Flag::FlowAutoplay, ui.get_flow_autoplay());
     p.set_flag(Flag::FlowAutoNext, ui.get_flow_auto_next());
     p.set_flag(Flag::FlowLyrics, ui.get_flow_lyrics());

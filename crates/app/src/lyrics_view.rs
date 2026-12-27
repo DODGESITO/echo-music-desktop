@@ -29,6 +29,8 @@ pub struct LyricsState {
     /// Music Flow shows the line being sung ("Mostrar letra en Flow").
     flow: bool,
     searching: bool,
+    /// Lyrics moved by the user, per song.
+    offsets: store::LyricsOffsets,
 }
 
 /// What the island shows of the lyrics at some moment.
@@ -42,11 +44,15 @@ pub struct IslandLyrics {
     pub dim: bool,
 }
 
-pub fn init(app: &App, ui: &AppWindow) {
+pub fn init(app: &mut App, ui: &AppWindow) {
     let names: Vec<SharedString> = Provider::ALL.iter().map(|p| p.name().into()).collect();
     ui.set_lyric_providers(ModelRc::new(VecModel::from(names)));
     let services: Vec<SharedString> = Service::ALL.iter().map(|s| s.name().into()).collect();
     ui.set_tr_services(ModelRc::new(VecModel::from(services)));
+    app.lyrics.offsets = store::LyricsOffsets::load(&app.dir).unwrap_or_else(|e| {
+        log::warn!("lyrics offsets: {e}");
+        store::LyricsOffsets::default()
+    });
     show_settings(app, ui);
 }
 
@@ -166,7 +172,7 @@ pub fn flow_tick(app: &mut App, ui: &AppWindow, on: bool, position: Duration) {
             .as_ref()
             .filter(|l| l.synced && current_song == Some(app.lyrics.song_id.as_str()))
             .and_then(|l| {
-                let index = l.line_at(position.as_millis() as i64 + 250)?;
+                let index = l.line_at(app.lyrics.song_time(position) + 250)?;
                 Some(l.lines.get(index)?.text.trim().to_string())
             })
             .unwrap_or_default()
@@ -203,7 +209,7 @@ pub fn island_lines(app: &App, position: Duration) -> IslandLyrics {
     };
     let index = if lyrics.synced {
         lyrics
-            .line_at(position.as_millis() as i64 + 250)
+            .line_at(app.lyrics.song_time(position) + 250)
             .unwrap_or(0)
     } else {
         0
@@ -317,14 +323,19 @@ fn show(app: &mut App, ui: &AppWindow, lyrics: Lyrics) {
     app.lyrics.current = -1;
     ui.set_lyric_current(-1);
     app.lyrics.lyrics = Some(lyrics);
+    show_offset(app, ui);
     refresh_rows(app, ui);
     follow(app, ui, app.engine.status().position);
     if app.prefs.lyrics_romanize() {
         start_romanize(app, ui);
     }
-    if app.prefs.lyrics_auto_translate() && !app.prefs.translation().api_key.is_empty() {
+    if app.prefs.lyrics_auto_translate() && can_translate(&app.prefs.translation()) {
         toggle_translate(app, ui);
     }
+}
+
+fn can_translate(t: &store::TranslationSettings) -> bool {
+    !Service::from_id(&t.provider).needs_key() || !t.api_key.is_empty()
 }
 
 fn line_texts(lyrics: &Lyrics) -> Vec<String> {
@@ -407,10 +418,10 @@ pub fn toggle_translate(app: &mut App, ui: &AppWindow) {
         return;
     }
     let settings = app.prefs.translation();
-    if settings.api_key.is_empty() {
+    if !can_translate(&settings) {
         show_toast(
             ui,
-            "Para traducir, agrega tu clave de traducción en Ajustes → Letras.".into(),
+            "Agrega la clave del servicio en Ajustes → Letras, o elige Kilo (gratis).".into(),
         );
         return;
     }
@@ -471,7 +482,7 @@ pub fn follow(app: &mut App, ui: &AppWindow, position: Duration) {
         return;
     };
     // A little early, so the line lights up as it is sung rather than after.
-    let at = position.as_millis() as i64 + 150;
+    let at = app.lyrics.song_time(position) + 150;
     let current = lyrics.line_at(at).map_or(-1, |i| i as i32);
     if current != app.lyrics.current {
         app.lyrics.current = current;
@@ -481,8 +492,53 @@ pub fn follow(app: &mut App, ui: &AppWindow, position: Duration) {
 
 pub fn seek(app: &mut App, ms: i32) {
     if ms >= 0 && app.resume.is_none() {
-        app.engine.seek(Duration::from_millis(ms as u64));
+        let at = i64::from(ms) - app.lyrics.offsets.get(&app.lyrics.song_id);
+        app.engine.seek(Duration::from_millis(at.max(0) as u64));
     }
+}
+
+impl LyricsState {
+    /// Where the lyrics are when the song is at `position`.
+    fn song_time(&self, position: Duration) -> i64 {
+        position.as_millis() as i64 + self.offsets.get(&self.song_id)
+    }
+}
+
+/// "Atrasar" / "Adelantar 0,5 s" (`ms` = 0: back to normal). Remembered for the song.
+pub fn move_lines(app: &mut App, ui: &AppWindow, ms: i32) {
+    let state = &mut app.lyrics;
+    let offset = match ms {
+        0 => 0,
+        ms => state.offsets.get(&state.song_id) + i64::from(ms),
+    };
+    if let Err(e) = state.offsets.set(&state.song_id, offset) {
+        log::warn!("lyrics offsets: {e}");
+        show_toast(ui, "No se pudo guardar el ajuste de la letra.".into());
+    }
+    show_offset(app, ui);
+    follow(app, ui, app.engine.status().position);
+}
+
+fn show_offset(app: &App, ui: &AppWindow) {
+    let ms = app.lyrics.offsets.get(&app.lyrics.song_id);
+    let text = if ms == 0 {
+        String::new()
+    } else {
+        format!("{:+.1} s", ms as f64 / 1000.0).replace('.', ",")
+    };
+    ui.set_lyric_offset(text.into());
+}
+
+/// The synced lines of a song (start in ms and text), looked up if needed. Blocks.
+pub fn synced_lines(
+    client: &std::sync::Arc<lyrics::LyricsClient>,
+    song: &Song,
+) -> Vec<(i64, String)> {
+    client
+        .fetch(&request(song))
+        .filter(|l| l.synced)
+        .map(|l| l.lines.into_iter().map(|l| (l.time_ms, l.text)).collect())
+        .unwrap_or_default()
 }
 
 pub fn pick_provider(app: &mut App, ui: &AppWindow, index: i32) {

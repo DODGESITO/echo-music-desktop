@@ -29,7 +29,21 @@ const VISIONOS_MEDIA_UA: &str = "com.google.ios.youtube/1.02 (Macintosh; Intel M
 const WEB_MEDIA_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 const ORIGIN_YOUTUBE: &str = "https://www.youtube.com";
 
-/// A verified, playable AAC stream.
+/// How good the sound should be, and how much data it uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AudioQuality {
+    /// Opus, ~50 kbps.
+    Low,
+    /// Opus, ~70 kbps.
+    Medium,
+    /// AAC, ~128 kbps.
+    #[default]
+    High,
+    /// Opus, ~160 kbps: the best YouTube gives without Premium.
+    Max,
+}
+
+/// A verified, playable audio stream (AAC in MP4, or Opus in WebM).
 #[derive(Clone, Debug)]
 pub struct AudioStream {
     pub url: String,
@@ -37,6 +51,8 @@ pub struct AudioStream {
     pub headers: Vec<(String, String)>,
     pub content_length: u64,
     pub bitrate: u64,
+    /// "AAC" or "Opus".
+    pub codec: &'static str,
     pub duration: Option<Duration>,
     /// Loudness YouTube reports (dB; above 0 means louder than its reference).
     pub loudness_db: Option<f64>,
@@ -76,12 +92,12 @@ impl YtMusic {
     pub fn resolve_audio(
         &self,
         video_id: &str,
-        low_quality: bool,
+        quality: AudioQuality,
         mut on_retry: impl FnMut(usize, Duration),
     ) -> Result<AudioStream, Error> {
         let mut attempt = 0;
         loop {
-            match self.resolve_once(video_id, low_quality) {
+            match self.resolve_once(video_id, quality) {
                 Err(error) if error.is_temporary() && attempt < RETRY_DELAYS.len() => {
                     let wait = RETRY_DELAYS[attempt];
                     attempt += 1;
@@ -94,10 +110,10 @@ impl YtMusic {
         }
     }
 
-    fn resolve_once(&self, video_id: &str, low_quality: bool) -> Result<AudioStream, Error> {
+    fn resolve_once(&self, video_id: &str, quality: AudioQuality) -> Result<AudioStream, Error> {
         let mut first_error = None;
         for (client, source) in [(&VISIONOS, "visionos"), (&ANDROID_VR, "android_vr")] {
-            match self.player_stream(client, source, video_id, low_quality) {
+            match self.player_stream(client, source, video_id, quality) {
                 Ok(stream) => return Ok(stream),
                 Err(error) => {
                     log::info!("{video_id}: {} failed: {error}", client.name);
@@ -112,7 +128,7 @@ impl YtMusic {
             }
         }
         let first_error = first_error.unwrap_or_else(|| Error::Unplayable("no stream".into()));
-        match self.yt_dlp_stream(video_id, low_quality) {
+        match self.yt_dlp_stream(video_id, quality) {
             Ok(Some(stream)) => Ok(stream),
             Ok(None) => {
                 // A fresh guest session sometimes fixes the next try.
@@ -135,18 +151,28 @@ impl YtMusic {
         client: &ClientInfo,
         source: &'static str,
         video_id: &str,
-        low_quality: bool,
+        quality: AudioQuality,
     ) -> Result<AudioStream, Error> {
         let body = json!({ "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true });
         let response = self.post("player", client, body)?;
-        let mut stream = pick_aac_format(&response, low_quality)?;
-        stream.source = source;
-        stream.headers = media_headers(&stream.url);
-        let probed = self.probe(&stream.url, &stream.headers)?;
-        if stream.content_length == 0 {
-            stream.content_length = probed;
+        let mut last = Error::Unplayable("no audio format".into());
+        for mut stream in pick_audio_formats(&response, quality)? {
+            stream.source = source;
+            stream.headers = media_headers(&stream.url);
+            match self.probe(&stream.url, &stream.headers) {
+                Ok(size) => {
+                    if stream.content_length == 0 {
+                        stream.content_length = size;
+                    }
+                    return Ok(stream);
+                }
+                Err(error) => {
+                    log::info!("{video_id}: {} stream failed: {error}", stream.codec);
+                    last = error;
+                }
+            }
         }
-        Ok(stream)
+        Err(last)
     }
 
     /// The picture of a video for video mode: an H.264 MP4 up to `max_height` (its sound is not
@@ -176,12 +202,13 @@ impl YtMusic {
     fn yt_dlp_stream(
         &self,
         video_id: &str,
-        low_quality: bool,
+        quality: AudioQuality,
     ) -> Result<Option<AudioStream>, Error> {
-        let format = if low_quality {
-            "wa[ext=m4a]/ba[ext=m4a]"
-        } else {
-            "ba[ext=m4a]/wa[ext=m4a]"
+        let format = match quality {
+            AudioQuality::Low => "wa[acodec=opus]/ba[ext=m4a]",
+            AudioQuality::Medium => "ba[acodec=opus][abr<=100]/ba[ext=m4a]/wa[ext=m4a]",
+            AudioQuality::High => "ba[ext=m4a]/wa[ext=m4a]",
+            AudioQuality::Max => "ba[acodec=opus]/ba[ext=m4a]/wa[ext=m4a]",
         };
         let Some(url) = run_yt_dlp(&[
             "-g",
@@ -194,6 +221,11 @@ impl YtMusic {
         let headers = media_headers(&url);
         let content_length = self.probe(&url, &headers)?;
         Ok(Some(AudioStream {
+            codec: if url.contains("mime=audio%2Fwebm") {
+                "Opus"
+            } else {
+                "AAC"
+            },
             url,
             headers,
             content_length,
@@ -291,8 +323,12 @@ pub(crate) fn pick_video_format(response: &Value, max_height: u64) -> Result<Vid
     })
 }
 
-/// Picks the best (or smallest) AAC audio format from a player response.
-pub(crate) fn pick_aac_format(response: &Value, low_quality: bool) -> Result<AudioStream, Error> {
+/// Picks the audio formats to try from a player response, the wanted one first. High only
+/// gives AAC (downloads are saved as .m4a); the Opus ones fall back to it.
+pub(crate) fn pick_audio_formats(
+    response: &Value,
+    quality: AudioQuality,
+) -> Result<Vec<AudioStream>, Error> {
     let playability = &response["playabilityStatus"];
     let status = playability["status"].as_str().unwrap_or("");
     if status != "OK" {
@@ -303,39 +339,69 @@ pub(crate) fn pick_aac_format(response: &Value, low_quality: bool) -> Result<Aud
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let aac = formats.iter().filter(|f| {
-        f["mimeType"]
-            .as_str()
-            .is_some_and(|m| m.starts_with("audio/mp4"))
-            && f["url"].is_string()
-    });
+    let of_type = |mime: &'static str, codec: &'static str| {
+        formats.iter().filter(move |f| {
+            f["mimeType"]
+                .as_str()
+                .is_some_and(|m| m.starts_with(mime) && m.contains(codec))
+                && f["url"].is_string()
+        })
+    };
+    // Plain AAC only: the ~48 kbps one is HE-AAC, which the player cannot read.
+    let aac = || of_type("audio/mp4", "mp4a.40.2");
+    let opus = || of_type("audio/webm", "opus");
     let bitrate = |f: &&Value| f["bitrate"].as_u64().unwrap_or(0);
-    let chosen = if low_quality {
-        aac.min_by_key(bitrate)
-    } else {
-        aac.max_by_key(bitrate)
+    let chosen: Vec<(&Value, &'static str)> = match quality {
+        AudioQuality::Low => [
+            (opus().min_by_key(bitrate), "Opus"),
+            (aac().max_by_key(bitrate), "AAC"),
+        ],
+        AudioQuality::Medium => [
+            (
+                opus().min_by_key(|f| bitrate(f).abs_diff(MEDIUM_BITRATE)),
+                "Opus",
+            ),
+            (aac().max_by_key(bitrate), "AAC"),
+        ],
+        AudioQuality::High => [(aac().max_by_key(bitrate), "AAC"), (None, "")],
+        AudioQuality::Max => [
+            (opus().max_by_key(bitrate), "Opus"),
+            (aac().max_by_key(bitrate), "AAC"),
+        ],
     }
-    .ok_or_else(|| Error::Unplayable("no AAC audio format".into()))?;
+    .into_iter()
+    .filter_map(|(format, codec)| Some((format?, codec)))
+    .collect();
+    if chosen.is_empty() {
+        return Err(Error::Unplayable("no AAC audio format".into()));
+    }
     let number = |v: &Value| {
         v.as_str()
             .and_then(|s| s.parse::<u64>().ok())
             .or_else(|| v.as_u64())
     };
     let audio_config = &response["playerConfig"]["audioConfig"];
-    Ok(AudioStream {
-        url: chosen["url"].as_str().unwrap_or_default().to_string(),
-        headers: Vec::new(),
-        content_length: number(&chosen["contentLength"]).unwrap_or(0),
-        bitrate: chosen["bitrate"].as_u64().unwrap_or(0),
-        duration: number(&chosen["approxDurationMs"])
-            .map(Duration::from_millis)
-            .or_else(|| {
-                number(&response["videoDetails"]["lengthSeconds"]).map(Duration::from_secs)
-            }),
-        loudness_db: relative_loudness(audio_config),
-        source: "visionos",
-    })
+    Ok(chosen
+        .into_iter()
+        .map(|(format, codec)| AudioStream {
+            url: format["url"].as_str().unwrap_or_default().to_string(),
+            headers: Vec::new(),
+            content_length: number(&format["contentLength"]).unwrap_or(0),
+            bitrate: format["bitrate"].as_u64().unwrap_or(0),
+            codec,
+            duration: number(&format["approxDurationMs"])
+                .map(Duration::from_millis)
+                .or_else(|| {
+                    number(&response["videoDetails"]["lengthSeconds"]).map(Duration::from_secs)
+                }),
+            loudness_db: relative_loudness(audio_config),
+            source: "visionos",
+        })
+        .collect())
 }
+
+/// The Opus format nearest to this is the "Media" quality.
+const MEDIUM_BITRATE: u64 = 75_000;
 
 /// Runs yt-dlp hidden, with a timeout. Returns the first URL it prints.
 fn run_yt_dlp(args: &[&str]) -> Option<String> {
@@ -417,24 +483,33 @@ mod tests {
     }
 
     #[test]
-    fn picks_best_and_smallest_aac() {
+    fn picks_the_format_of_each_quality() {
         let response = json!({
             "playabilityStatus": { "status": "OK" },
             "playerConfig": { "audioConfig": { "loudnessDb": -3.5 } },
             "streamingData": { "adaptiveFormats": [
                 { "mimeType": "video/mp4", "url": "v", "bitrate": 900000 },
                 { "mimeType": "audio/webm; codecs=\"opus\"", "url": "o", "bitrate": 160000 },
+                { "mimeType": "audio/webm; codecs=\"opus\"", "url": "om", "bitrate": 74000 },
+                { "mimeType": "audio/webm; codecs=\"opus\"", "url": "ol", "bitrate": 56000 },
                 { "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "hi", "bitrate": 130000,
                   "contentLength": "3400000", "approxDurationMs": "205000" },
                 { "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"", "url": "lo", "bitrate": 50000 }
             ]}
         });
-        let best = pick_aac_format(&response, false).unwrap();
+        let urls = |quality| -> Vec<String> {
+            let formats = pick_audio_formats(&response, quality).unwrap();
+            formats.into_iter().map(|f| f.url).collect()
+        };
+        assert_eq!(urls(AudioQuality::Low), ["ol", "hi"]);
+        assert_eq!(urls(AudioQuality::Medium), ["om", "hi"]);
+        assert_eq!(urls(AudioQuality::High), ["hi"]);
+        assert_eq!(urls(AudioQuality::Max), ["o", "hi"]);
+        let best = &pick_audio_formats(&response, AudioQuality::High).unwrap()[0];
         assert_eq!(best.url, "hi");
         assert_eq!(best.content_length, 3_400_000);
         assert_eq!(best.duration, Some(Duration::from_secs(205)));
         assert_eq!(best.loudness_db, Some(-3.5));
-        assert_eq!(pick_aac_format(&response, true).unwrap().url, "lo");
     }
 
     #[test]
@@ -456,7 +531,7 @@ mod tests {
     fn unplayable_reason_is_reported() {
         let response =
             json!({ "playabilityStatus": { "status": "LOGIN_REQUIRED", "reason": "Sign in" } });
-        match pick_aac_format(&response, false) {
+        match pick_audio_formats(&response, AudioQuality::High) {
             Err(Error::Unplayable(reason)) => assert_eq!(reason, "Sign in"),
             other => panic!("unexpected {other:?}"),
         }

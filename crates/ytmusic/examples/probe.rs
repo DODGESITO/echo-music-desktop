@@ -23,7 +23,7 @@ fn main() {
     let first = songs.first().expect("no songs");
     let t = Instant::now();
     let stream = yt
-        .resolve_audio(&first.video_id, false, |a, w| {
+        .resolve_audio(&first.video_id, Default::default(), |a, w| {
             println!("retry {a} in {w:?}")
         })
         .expect("stream");

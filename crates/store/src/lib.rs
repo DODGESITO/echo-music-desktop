@@ -16,6 +16,7 @@ mod equalizer;
 mod files;
 mod library;
 mod local;
+mod lyrics_offset;
 mod playlists;
 mod preferences;
 mod recognition;
@@ -32,6 +33,7 @@ pub use equalizer::{CUSTOM as EQ_CUSTOM, EqualizerSettings, PRESETS as EQ_PRESET
 pub use files::data_dir;
 pub use library::{Library, SavedSong};
 pub use local::{LOCAL_PREFIX, LocalLibrary, LocalTrack, id_for as local_id, is_local};
+pub use lyrics_offset::LyricsOffsets;
 pub use playlists::{Playlists, UserPlaylist};
 pub use preferences::{Flag, Preferences, RepeatMode, ScrobbleSettings, TranslationSettings};
 pub use recognition::{RecognitionHistory, RecognizedSong};

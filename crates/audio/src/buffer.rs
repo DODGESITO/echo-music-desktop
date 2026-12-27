@@ -217,9 +217,6 @@ impl StreamBuffer {
     fn read_at(&self, pos: u64, out: &mut [u8]) -> io::Result<usize> {
         let mut state = self.inner.state.lock().unwrap();
         loop {
-            if self.is_cancelled() {
-                return Err(cancelled());
-            }
             if pos >= state.total {
                 return Ok(0);
             }
@@ -229,6 +226,10 @@ impl StreamBuffer {
                 let n = out.len().min(state.bytes.len() - from);
                 out[..n].copy_from_slice(&state.bytes[from..from + n]);
                 return Ok(n);
+            }
+            // Checked after the bytes already here: a skipped song fades out with them.
+            if self.is_cancelled() {
+                return Err(cancelled());
             }
             if let Some(error) = &state.error {
                 return Err(io::Error::other(error.clone()));
