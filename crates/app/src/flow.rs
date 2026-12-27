@@ -655,7 +655,9 @@ pub fn action(app: &mut App, ui: &AppWindow, action: &str) {
         .current()
         .is_some_and(|s| s.video_id == item.song.video_id);
     match action {
-        "play" if is_current => ui.invoke_toggle_play(),
+        // Once this call ends: the button takes the app state too, and taking it twice at the
+        // same time closed the app.
+        "play" if is_current => crate::desktop::after(ui, |ui| ui.invoke_toggle_play()),
         "play" => {
             let index = app.flow.selected;
             app.flow.selected = usize::MAX;

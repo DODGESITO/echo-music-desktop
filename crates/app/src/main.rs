@@ -412,7 +412,7 @@ fn main() {
         }
     }
     // Test hook: ECHO_MUSIC_OPEN="album:ID" (or artist:, playlist:, saved:, page:explore,
-    // page:settings, page:library/N, dialog:eq|echofind|wrapped|ai|spotify|login|newlist|together) opens that page on start.
+    // flow:play+like, page:settings, page:library/N, dialog:eq|echofind|wrapped|ai|spotify|login|newlist|together) opens that page on start.
     if let Ok(spec) = std::env::var("ECHO_MUSIC_OPEN") {
         with_app(|app, ui| open_spec(app, ui, &spec));
     }
@@ -1070,11 +1070,16 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
                 "newlist" => menu::action(app, ui, "lib-new-empty"),
                 "together" => together_view::open(app, ui),
                 "player" => ui.set_np_open(true),
-                "player-lyrics" => ui.invoke_open_np_tab(1),
+                "player-lyrics" => desktop::after(ui, |ui| ui.invoke_open_np_tab(1)),
                 "update" => updates::preview_banner(app, ui),
                 _ => {}
             }
             return;
+        }
+        // Opens Music Flow and presses its buttons one by one, as clicks do ("flow:play+like").
+        "flow" => {
+            press_flow_buttons(ui, id);
+            View::Page(Page::Flow)
         }
         "page" => {
             if let Some(tab) = id.strip_prefix("library") {
@@ -1094,6 +1099,39 @@ fn open_spec(app: &mut App, ui: &AppWindow, spec: &str) {
         _ => return,
     };
     open_view(app, ui, view, true);
+}
+
+/// Test hook: once the Flow's song plays, one button every two seconds.
+fn press_flow_buttons(ui: &AppWindow, names: &str) {
+    let mut names: std::collections::VecDeque<String> =
+        names.split('+').map(str::to_string).collect();
+    let weak = ui.as_weak();
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_secs(2), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let state = || {
+            format!(
+                "\"{}\" current={} playing={}",
+                ui.get_flow_title(),
+                ui.get_flow_is_current(),
+                ui.get_playing()
+            )
+        };
+        if !ui.get_flow_has_item() {
+            return;
+        }
+        eprintln!("flow test: {}", state());
+        if let Some(name) = names.pop_front() {
+            eprintln!("flow test: press {name}");
+            match name.as_str() {
+                "next" => ui.invoke_flow_step(1),
+                "previous" => ui.invoke_flow_step(-1),
+                name => ui.invoke_flow_action(name.into()),
+            }
+        }
+    });
+    // Leaked on purpose: lives for the whole run.
+    std::mem::forget(timer);
 }
 
 // ---- Pages ----

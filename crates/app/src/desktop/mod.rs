@@ -285,7 +285,7 @@ pub fn options_changed(app: &mut App, ui: &AppWindow) {
 }
 
 /// Runs `f` with the window after the current `with_app` call ends (UI callbacks use it too).
-fn after(ui: &AppWindow, f: impl FnOnce(&AppWindow) + Send + 'static) {
+pub fn after(ui: &AppWindow, f: impl FnOnce(&AppWindow) + Send + 'static) {
     let weak = ui.as_weak();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak.upgrade() {
