@@ -45,14 +45,16 @@ impl Wanted {
         out
     }
 
-    /// 0–1, or `None` when the titles are too different to be the same song.
+    /// 0–1, or `None` when the title or the artist is too different to be the same song.
     pub fn score(&self, title: &str, artists: &str, duration_secs: Option<u64>) -> Option<f64> {
         let title = normalize(title);
-        if title_similarity(&self.norm_title, &title) < 0.25 {
+        let artists = normalize(artists);
+        if title_similarity(&self.norm_title, &title) < 0.25 || !self.artist_fits(&artists, &title)
+        {
             return None;
         }
         let title_score = dice(&self.norm_title, &title);
-        let artist_score = dice(&self.norm_artists, &normalize(artists));
+        let artist_score = dice(&self.norm_artists, &artists);
         let length = match duration_secs {
             Some(secs) if self.duration_ms > 0 => match (self.duration_ms / 1000).abs_diff(secs) {
                 0..=2 => 1.0,
@@ -64,6 +66,39 @@ impl Wanted {
             _ => 0.5,
         };
         Some(title_score * 0.45 + artist_score * 0.35 + length * 0.20)
+    }
+
+    /// Whether the result is by one of the wanted artists. Without this, a song with the same
+    /// title and length by someone else scored 0.65 and was taken. A result without artists must
+    /// name one in its title ("Artist - Song").
+    fn artist_fits(&self, artists: &str, title: &str) -> bool {
+        if self.norm_artists.is_empty() {
+            return true;
+        }
+        std::iter::once(self.norm_artists.clone())
+            .chain(self.artists.iter().map(|a| normalize(a)))
+            .any(|wanted| {
+                if artists.is_empty() {
+                    artist_similarity(&wanted, title) >= 0.6
+                } else {
+                    artist_similarity(&wanted, artists) >= 0.25
+                }
+            })
+    }
+}
+
+/// Like [`title_similarity`], but a name only counts as contained as whole words ("sia" is not in
+/// "anastasia").
+fn artist_similarity(a: &str, b: &str) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let (pa, pb) = (format!(" {a} "), format!(" {b} "));
+    let sim = dice(a, b);
+    if pa.contains(&pb) || pb.contains(&pa) {
+        sim.max(0.6)
+    } else {
+        sim
     }
 }
 
@@ -159,6 +194,28 @@ mod tests {
     }
 
     #[test]
+    fn same_title_by_another_artist_is_rejected() {
+        let w = Wanted::new("Hello", &["Adele".into()], 295_000);
+        assert!(w.score("Hello", "Lionel Richie", Some(295)).is_none());
+        assert!(w.score("Hello", "Adele", Some(295)).is_some());
+        // No artists in the result: its title says who sings.
+        assert!(w.score("Adele - Hello", "", Some(295)).is_some());
+        assert!(w.score("Hello", "", Some(295)).is_none());
+        // Accents and extra artists don't matter, but a name inside another word does.
+        let w = Wanted::new("Halo", &["Beyoncé".into()], 261_000);
+        assert!(w.score("Halo", "Beyonce", Some(261)).is_some());
+        assert!(
+            w.score("Halo", "DJ Uno, Beyoncé, Orquesta Sinfónica Nacional", None)
+                .is_some()
+        );
+        assert_eq!(artist_similarity("sia", "sia y amigos del barrio"), 0.6);
+        assert!(artist_similarity("sia", "anastasia") < 0.6);
+        // Nothing known about the artist: only the title and length count.
+        let w = Wanted::new("Halo", &[], 261_000);
+        assert!(w.score("Halo", "Beyonce", Some(261)).is_some());
+    }
+
+    #[test]
     fn scores_the_right_song_highest() {
         let w = Wanted::new(
             "Despacito",
@@ -168,9 +225,10 @@ mod tests {
         let right = w
             .score("Despacito", "Luis Fonsi, Daddy Yankee", Some(229))
             .unwrap();
-        let cover = w.score("Despacito", "Some Cover Band", Some(201)).unwrap();
         assert!(right >= SURE, "{right}");
-        assert!(cover < right);
+        // Only one of the two artists listed: still the song, but a weaker match.
+        let partial = w.score("Despacito", "Daddy Yankee", Some(229)).unwrap();
+        assert!((ENOUGH..right).contains(&partial), "{partial}");
         assert!(w.score("Otra canción", "Luis Fonsi", Some(229)).is_none());
         assert_eq!(
             w.queries(),

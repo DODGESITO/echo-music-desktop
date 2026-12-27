@@ -332,9 +332,7 @@ pub(crate) fn pick_aac_format(response: &Value, low_quality: bool) -> Result<Aud
             .or_else(|| {
                 number(&response["videoDetails"]["lengthSeconds"]).map(Duration::from_secs)
             }),
-        loudness_db: audio_config["loudnessDb"]
-            .as_f64()
-            .or_else(|| audio_config["perceptualLoudnessDb"].as_f64()),
+        loudness_db: relative_loudness(audio_config),
         source: "visionos",
     })
 }
@@ -381,6 +379,20 @@ fn run_yt_dlp(args: &[&str]) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// YouTube's reference loudness (its `loudnessTargetLkfs`).
+const LOUDNESS_TARGET_LKFS: f64 = -14.0;
+
+/// How far a song is above YouTube's reference, in dB. `loudnessDb` already says that (6.89 on a
+/// loud song), but `perceptualLoudnessDb` is absolute (-7.11 on the same one): read as relative,
+/// a loud song that only has the second was raised 7 dB instead of lowered.
+fn relative_loudness(audio_config: &Value) -> Option<f64> {
+    audio_config["loudnessDb"].as_f64().or_else(|| {
+        audio_config["perceptualLoudnessDb"]
+            .as_f64()
+            .map(|db| db - LOUDNESS_TARGET_LKFS)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,6 +435,21 @@ mod tests {
         assert_eq!(best.duration, Some(Duration::from_secs(205)));
         assert_eq!(best.loudness_db, Some(-3.5));
         assert_eq!(pick_aac_format(&response, true).unwrap().url, "lo");
+    }
+
+    #[test]
+    fn absolute_loudness_becomes_relative() {
+        let near = |config: Value, want: f64| {
+            let got = relative_loudness(&config).unwrap();
+            assert!((got - want).abs() < 1e-6, "{got} is not {want}");
+        };
+        near(
+            json!({ "loudnessDb": 6.89, "perceptualLoudnessDb": -7.11 }),
+            6.89,
+        );
+        near(json!({ "perceptualLoudnessDb": -7.11 }), 6.89);
+        near(json!({ "perceptualLoudnessDb": -20.0 }), -6.0);
+        assert_eq!(relative_loudness(&json!({})), None);
     }
 
     #[test]
